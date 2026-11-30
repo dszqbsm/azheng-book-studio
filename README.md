@@ -1,6 +1,6 @@
 # azheng-book-studio
 
-选定书目或选篇后，第一步是交付可直接复制到 Gemini 新会话的[单段写作提示词](references/writing-dna-v3.md#给-gemini-的单段提示词)。提示词先定本期一个核心问题，要求开头直接进入相关故事。发布封面使用 [系列听书封面 V2](references/cover-style-v2.md)。研究证据见 [68 条视频研究](references/competitor-research-68/README.md)。
+选定书目或选篇后，第一步是按 [Gemini 文稿生成模板（DNA 1.0）](references/gemini-writing-prompt-v1.md) 填好本期内容，交付可直接复制的完整提示词。模板用一个观众关心的问题串起开头、正文和结尾。发布封面使用 [系列听书封面 V2](references/cover-style-v2.md)。研究证据见 [68 条视频研究](references/competitor-research-68/README.md)。
 
 ## 发布前一次性交付
 
@@ -22,6 +22,6 @@ Agent准备完整发布内容与成图后，用已配置Python执行 `PY /技能
 开始实际生图前选择 Codex 内置生图或 DevPoolAi · gpt-image-2.6。选择后可接续已有队列，按镜生成并登记。DevPoolAi 调用支持上传角色参考图。只生成分镜或提示词时直接运行队列流程。[生图指南](modules/image-generation/GUIDE.md)
 
 
-## V3.0 写作
+## Codex 逐章写作
 
-现有写作计划及 A–H 编码继续适用。运行 `scripts/writing.py prepare PROJECT` 生成校验后的方案、大纲与写作任务，逐章写稿后运行 `review PROJECT` 统稿。数据格式见 [写作工作流](references/writing-workflow-v1.md)，示例见 `examples/caigentan-v1` 的前两章。人工审稿先过 V3 的开头钩子，再核对语义、事实与 V2 十维评分。
+现有写作计划及 A–H 编码继续适用。运行 `scripts/writing.py prepare PROJECT` 生成校验后的方案、大纲与写作任务，逐章写稿后运行 `review PROJECT` 统稿。数据格式见 [写作工作流](references/writing-workflow-v1.md)，示例见 `examples/caigentan-v1` 的前两章。人工审稿按本期写作要求检查开头、正文递进和结尾回应，再核对语义、事实与 V2 十维评分。

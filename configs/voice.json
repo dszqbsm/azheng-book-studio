@@ -1,6 +1,18 @@
 {
-  "speaker": "zh_male_youyoujunzi_uranus_bigtts",
-  "resource_id": "seed-tts-2.0",
-  "speech_rate": 12,
-  "loudness_rate": 0
+  "voice_id": "multi_male_youyoujunzi_v3_uranus_bigtts",
+  "model_id": "doubao-seed-tts-3.0",
+  "language_code": "zh",
+  "output_format": {
+    "format": "mp3",
+    "sample_rate": 24000,
+    "bit_rate": 64000
+  },
+  "voice_settings": {
+    "speed": 1.12,
+    "volume": 1.0,
+    "pitch": 0,
+    "instructions": [
+      "用普通话沉稳、克制地讲故事，连贯地读完整句。遇到章尾的反问，语气只微微沉下来。章标题自然接着前文读，保持平稳，第一句正文沿用同样的讲述语气。"
+    ]
+  }
 }

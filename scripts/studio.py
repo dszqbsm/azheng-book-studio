@@ -1,4 +1,4 @@
-import argparse,json,os,asyncio,uuid,subprocess
+import argparse,hashlib,json,os,asyncio,uuid,subprocess
 from pathlib import Path
 from core import *
 
@@ -38,6 +38,46 @@ def voice_api_key():
  raise ValueError("Missing AZHENG_DOUBAO_API_KEY; never print credentials")
 
 
+def generate_voice(project, source, paid_authorized):
+    from doubao_protocol import validate_audio
+    from doubao_seed3 import narration_sections, synthesize
+
+    if not paid_authorized:
+        raise ValueError("Paid synthesis disabled; confirm narration text and parameters before --paid-authorized")
+    if source is None:
+        raise ValueError("Provide the narration text with --input")
+    raw = source.read_bytes()
+    sections = narration_sections(raw.decode("utf-8-sig"))
+    profile = read(Path(__file__).resolve().parents[1] / "configs/voice.json")
+    ffprobe, ffmpeg = tool("ffprobe"), tool("ffmpeg")
+    key = voice_api_key()
+    out = project / "audio" / (uuid.uuid4().hex + ".mp3")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    partial = out.with_suffix(".partial")
+    metadata_path = out.with_suffix(".json")
+    try:
+        session_id = asyncio.run(synthesize(sections, profile, key, partial))
+        duration = validate_audio(partial, ffprobe, ffmpeg)
+        sent_text = "\n\n".join(sections)
+        save(metadata_path, {
+            "text_sha256": hashlib.sha256(raw).hexdigest(),
+            "sent_text": sent_text,
+            "sent_text_sha256": hashlib.sha256(sent_text.encode("utf-8")).hexdigest(),
+            "audio_sha256": digest(partial),
+            "profile": profile,
+            "duration": duration,
+            "session_id": session_id,
+            "section_count": len(sections),
+        })
+        partial.replace(out)
+    except Exception:
+        metadata_path.unlink(missing_ok=True)
+        raise
+    finally:
+        partial.unlink(missing_ok=True)
+    return str(out)
+
+
 def main():
  ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","audio","merge-audio","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
@@ -70,11 +110,7 @@ def main():
   import importlib.util
   result={n:bool(shutil.which(n)) for n in ["ffmpeg","ffprobe","coli"]};result.update({n:bool(importlib.util.find_spec(n)) for n in ["PIL","pyJianYingDraft","websockets"]})
  elif c=="voice":
-  from doubao_protocol import synthesize,validate_audio
-  if not args.paid_authorized: raise ValueError("Paid synthesis disabled; confirm chapter text and parameters before --paid-authorized")
-  profile=read(Path(__file__).resolve().parents[1]/"configs/voice.json");key=voice_api_key()
-  text=args.input.read_text(encoding="utf-8-sig");out=p/"audio"/(uuid.uuid4().hex+".mp3")
-  asyncio.run(synthesize(text,profile,key,out));duration=validate_audio(out,tool("ffprobe"),tool("ffmpeg"));save(out.with_suffix(".json"),dict(text_sha256=digest(args.input),audio_sha256=digest(out),profile=profile,duration=duration));result=str(out)
+  result=generate_voice(p,args.input,args.paid_authorized)
  elif c=="asr":
   a=read(p/"audio/final.json");cmd=[tool("coli"),"asr","-j","--model","sensevoice","--language","zh",str(p/a["file"])];proc=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",check=True);result=json.loads(proc.stdout);save(p/"subtitles"/("raw_"+uuid.uuid4().hex+".json"),result)
  print(json.dumps(result,ensure_ascii=False,indent=2))

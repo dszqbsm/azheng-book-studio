@@ -79,8 +79,10 @@ def generate_voice(project, source, paid_authorized):
 
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","audio","merge-audio","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
+ ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
+ ap.add_argument("--music", type=Path, help="Stereo background music for mix-voice")
+ ap.add_argument("--output", type=Path, help="New delivery WAV for mix-voice")
  args=ap.parse_args();p=args.project.resolve();c=args.command
  if args.backend is not None and c != "image-backend":
   ap.error("--backend is only valid with image-backend")
@@ -95,6 +97,13 @@ def main():
  elif c=="merge-audio":
   from merge_audio import merge_audio
   result=merge_audio(p,args.input)
+ elif c=="mix-voice":
+  from mix_voice import render_mix
+  if any(path is None for path in (args.input,args.music,args.output)):
+   ap.error("mix-voice requires --input, --music and --output")
+  if not args.output.resolve().is_relative_to(p/"audio"):
+   ap.error("mix-voice output must be in the project audio directory")
+  result=render_mix(args.input,args.music,args.output)
  elif c=="storyboard": result=storyboard(p,args.input,args.style)
  elif c=="images": result=images(p)
  elif c=="image-backend": result=image_backend(p,args.backend)

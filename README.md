@@ -11,6 +11,8 @@
 Agent准备完整发布内容与成图后，用已配置Python执行 `PY /技能绝对路径/scripts/publishing.py /项目绝对路径/publishing/package_v01.json --package --output /项目绝对路径/publishing/发布包_v01.md`。校验通过后一次性提供发布包与两张封面。脚本负责校验和组装，不代写文案、不调用生图服务；输入及模板字段见发布指南。
 独立源码，不依赖已安装 Story Studio。明确指定读取本目录 SKILL.md 即可在当前聊天使用；本次未安装到全局技能目录，因此不保证自动发现。
 
+新稿首句默认用分钟报题。整本用「N分钟听完《书名》」，合集选篇用「N分钟听完《合集书名》——《篇名》」。送配前填入分钟档位，配音后按实际时长核对。 [报题与配音流程](modules/voice/GUIDE.md#送配稿和合成)
+
 执行：使用现有媒体Python运行 `scripts/studio.py --help`。init PROJECT --title 增广贤文；script PROJECT --input script.md；doctor PROJECT；其余见SKILL.md。PROJECT使用独立创作目录，不能放在技能源码中。
 
 核心仅 Python 标准库。媒体需要 FFmpeg/ffprobe，图片需要 Pillow，草稿需要 pyJianYingDraft==0.3.1 和 MediaInfo，配音需要 websockets，ASR 需要 Coli 和 sensevoice 模型。利用已有环境，通过 PATH 提供工具。配音默认使用悠悠君子 3.0、1.12 倍语速、讲述指令和少量情感标签，全稿在同一个豆包 WebSocket 会话里连读。使用 `voice PROJECT --input 完整送配稿 --paid-authorized`。优先读取 AZHENG_DOUBAO_API_KEY，在历史人物视频工作区也可复用 Story Studio 已保存的本地凭据。见 [配音指南](modules/voice/GUIDE.md)。

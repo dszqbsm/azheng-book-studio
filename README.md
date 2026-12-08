@@ -1,6 +1,6 @@
 # azheng-book-studio
 
-选定书目或选篇后，第一步是按 [Gemini 文稿生成模板（DNA 1.0）](references/gemini-writing-prompt-v1.md) 填好本期内容，交付可直接复制的完整提示词。用户先将模板列出的三份写作资料分别上传到 Gemini，再粘贴提示词。模板用一个观众关心的问题串起开头、正文和结尾。发布封面使用 [系列听书封面 V2](references/cover-style-v2.md)。研究证据见 [68 条视频研究](references/competitor-research-68/README.md)。
+选定书目或选篇后，按 [Gemini 文稿生成模板（DNA 1.0）](references/gemini-writing-prompt-v1.md) 交付带口播风格卡、逐章预算和情绪提示的首轮提示词。用户粘贴到 Gemini，长稿在同一对话中用续写口令接力。可对照 [《活着》三轮示例](examples/gemini-writing-huozhe.md)。发布封面使用 [系列听书封面 V2](references/cover-style-v2.md)。研究证据见 [68 条视频研究](references/competitor-research-68/README.md)。
 
 ## 发布前一次性交付
 

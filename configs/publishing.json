@@ -5,8 +5,25 @@
   "collections": ["思想新知", "认知成长", "社会运行", "经济金融", "文学人间", "历史兴衰"],
   "required_deliverables": ["platform_titles", "description", "recommended_tags", "chapter_timestamps", "collection_recommendation", "covers"],
   "covers": {
-    "style_id": "book-scene-editorial-v2",
-    "style_guide": "references/cover-style-v2.md",
+    "style_id": "huaiyinhou-centered-v3",
+    "style_guide": "references/cover-style-v3.md",
+    "typography": {
+      "reference_edition": "史记·淮阴侯列传 发布封面 v02",
+      "align": "center_each_line_within_text_box",
+      "ink_srgb": {"minutes_number": "#901009", "minutes_label": "#0C2026", "title": "#0C2026", "subtitle": "#720D05"},
+      "layouts": {
+        "3:4": {
+          "reference": "references/cover-samples/huaiyinhou-v02-3x4.jpg",
+          "box_pct_xyxy": [4, 1, 96, 45],
+          "ink_height_px": {"minutes_number": 170, "minutes_label": 100, "title": 225, "subtitle": 90}
+        },
+        "4:3": {
+          "reference": "references/cover-samples/huaiyinhou-v02-4x3.jpg",
+          "box_pct_xyxy": [4, 10, 43, 79],
+          "ink_height_px": {"minutes_number": 150, "minutes_label": 80, "title": 190, "subtitle": 60}
+        }
+      }
+    },
     "formats": {
       "3:4": {"width": 1080, "height": 1440},
       "4:3": {"width": 1440, "height": 1080}

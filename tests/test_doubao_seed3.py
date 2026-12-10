@@ -26,13 +26,15 @@ class FakeSocket:
 class ContinuousNarrationTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.profile = json.loads((ROOT / "configs" / "voice.json").read_text(encoding="utf-8"))
-        self.sections = narration_sections(
+        self.sample_text = (
             "## 开场\n故事开始了。\n\n## 第一章｜出城\n[sad]他回头看了一眼。\n\n结语\n终于讲完了。"
         )
+        self.sections = narration_sections(self.sample_text)
 
-    async def test_default_profile_sends_all_sections_in_one_batch(self):
+    async def test_default_omits_chapter_headings_and_strips_local_profile_keys(self):
+        self.assertFalse(self.profile.get("speak_chapter_headings", False))
         self.assertEqual(self.sections, [
-            "故事开始了。", "第一章｜出城\n[sad]他回头看了一眼。", "结语\n终于讲完了。",
+            "故事开始了。", "[sad]他回头看了一眼。", "终于讲完了。",
         ])
         socket = FakeSocket([
             {"event": "ready"},
@@ -47,9 +49,17 @@ class ContinuousNarrationTest(unittest.IsolatedAsyncioTestCase):
         init = socket.sent[0]
         self.assertEqual(init["session_id"], "session-1")
         self.assertEqual(init["model_id"], "doubao-seed-tts-3.0")
+        self.assertNotIn("voice_id", init)
+        self.assertNotIn("speak_chapter_headings", init)
         self.assertEqual(init["voice_settings"]["speed"], 1.12)
         self.assertTrue(init["voice_settings"]["instructions"])
         self.assertEqual("".join(m["content"] for m in socket.sent[1:-1]), "\n\n".join(self.sections))
+
+    def test_opt_in_speak_chapter_headings_keeps_headings(self):
+        with_headings = narration_sections(self.sample_text, speak_chapter_headings=True)
+        self.assertEqual(with_headings, [
+            "故事开始了。", "第一章｜出城\n[sad]他回头看了一眼。", "结语\n终于讲完了。",
+        ])
 
     async def test_incomplete_stream_is_rejected(self):
         socket = FakeSocket([

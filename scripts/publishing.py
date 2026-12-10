@@ -1,22 +1,35 @@
-"""Validate all four platform titles against the user's publishing constraints."""
+"""Validate platform titles, creative_pack.json handoff contracts, and publication packages."""
 import argparse
-import json
 import hashlib
+import json
 import math
 import re
 from pathlib import Path
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / 'configs/publishing.json'
+CHAPTER_TIMELINE = 'subtitles/chapter_timeline.json'
+
+
+def load_config():
+    return json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
+
+
+def _nonempty_single_line(value):
+    return isinstance(value, str) and bool(value.strip()) and not any(c in value for c in '\r\n')
+
+
+def normalize_anchor_text(text):
+    return ''.join(character for character in text if character.isalnum())
 
 
 def validate_titles(titles):
-    config = json.loads((Path(__file__).resolve().parents[1] / 'configs/publishing.json').read_text(encoding='utf-8'))
+    config = load_config()
     if not isinstance(titles, dict):
         raise ValueError('Titles must be a JSON object')
     result = []
     for key, platform in config['platforms'].items():
         title = titles.get(key)
-        if not isinstance(title, str) or not title.strip() or any(c in title for c in '\r\n'):
+        if not _nonempty_single_line(title):
             raise ValueError(f"{platform['name']}: missing or invalid single-line title")
         count = len(title)
         limit = platform['max_characters']
@@ -27,15 +40,17 @@ def validate_titles(titles):
 
 
 def validate_chapters(document):
-    config = json.loads((Path(__file__).resolve().parents[1] / 'configs/publishing.json').read_text(encoding='utf-8'))
+    config = load_config()
     limit = config['chapters']['max_name_characters']
     chapters = document.get('chapters')
     if not isinstance(chapters, list) or not chapters:
         raise ValueError('Missing chapter list')
     result = []
     for chapter in chapters:
+        if not isinstance(chapter, dict):
+            raise ValueError('Chapter entry must be a JSON object')
         title = chapter.get('title')
-        if not isinstance(title, str) or not title.strip() or any(c in title for c in '\r\n'):
+        if not _nonempty_single_line(title):
             raise ValueError('Missing or invalid chapter name')
         if len(title) > limit:
             raise ValueError(f'Chapter name: {len(title)} characters exceeds {limit}: {title}')
@@ -53,53 +68,281 @@ def validate_description_and_tags(description, tags, book_title, config):
     title = book_title.strip().removeprefix('《').removesuffix('》').strip()
     if not title or '#' in title or len(title.splitlines()) != 1:
         raise ValueError('Invalid project book title')
-    if tags != [*config['tag_prefix'], '#' + title]:
-        raise ValueError('Expected the four fixed tags followed by the project book title tag')
+
+    rules = config.get('tag_rules')
+    if not rules:
+        if tags != [*config['tag_prefix'], '#' + title]:
+            raise ValueError('Expected the four fixed tags followed by the project book title tag')
+        return
+
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        raise ValueError('Tags must be a list of strings')
+    exact_count = rules.get('exact_count', 5)
+    if len(tags) != exact_count:
+        raise ValueError(f'Expected exactly {exact_count} tags, got {len(tags)}')
+    if len(set(tags)) != len(tags):
+        raise ValueError('Duplicate tags are not allowed')
+    for tag in tags:
+        if not tag.startswith('#') or len(tag) < 2 or '#' in tag[1:] or any(c.isspace() for c in tag):
+            raise ValueError(f'Invalid tag format: {tag}')
+    forbidden = set(rules.get('forbidden_tags', []))
+    hit_forbidden = [t for t in tags if t in forbidden]
+    if hit_forbidden:
+        raise ValueError('Forbidden tags present: ' + ', '.join(hit_forbidden))
+    required = rules.get('required_tags', [])
+    missing_required = [t for t in required if t not in tags]
+    if missing_required:
+        raise ValueError('Missing required tags: ' + ', '.join(missing_required))
+    if rules.get('require_book_title_tag', True):
+        # Support either full title (#史记·淮阴侯列传) or split segment (#史记 / #淮阴侯列传)
+        segments = [seg.strip() for seg in re.split(r'[·・\s/—\-]+', title) if seg.strip()]
+        valid_book_tags = {'#' + title} | {'#' + seg for seg in segments}
+        if not any(t in valid_book_tags for t in tags):
+            raise ValueError(f'Missing book title tag (expected #{title} or segment tag)')
+
+
+def validate_pinned_comment(pinned_comment, required=False):
+    if pinned_comment is None:
+        if required:
+            raise ValueError('Missing pinned_comment for cross-episode guidance')
+        return None
+    if not isinstance(pinned_comment, str) or not pinned_comment.strip():
+        raise ValueError('pinned_comment must be a nonempty string')
+    lines = pinned_comment.splitlines()
+    if len(lines) > 2:
+        raise ValueError('pinned_comment should be at most 2 concise lines')
+    if len(re.findall(r'《[^《》\n]+》', pinned_comment)) != 1:
+        raise ValueError('pinned_comment must name one related older work in 《》')
+    return pinned_comment
+
+
+def chapter_timestamp(start, duration):
+    seconds = math.floor(start)
+    if duration >= 3600:
+        return f'{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}'
+    return f'{seconds // 60:02}:{seconds % 60:02}'
+
+
+def read_creative_pack(project, pack_path=None):
+    pack_path = project / 'creative_pack.json' if pack_path is None else pack_path
+    script_path = project / 'script.md'
+    if not pack_path.is_file():
+        raise ValueError('Missing creative_pack.json; run studio.py check-creative')
+    if not script_path.is_file():
+        raise ValueError('Missing script.md; register the approved script first')
+    return _read_creative_pack(pack_path, script_path)
+
+
+def validate_creative_pack(pack_path, script_path=None):
+    """Validate Gemini's read-only creative_pack.json handoff contract before paid voice synthesis."""
+    _, result, _ = _read_creative_pack(pack_path, script_path)
+    return result
+
+
+def _read_creative_pack(pack_path, script_path):
+    pack_path = Path(pack_path).resolve()
+    source = pack_path.read_bytes()
+    data = json.loads(source.decode('utf-8-sig'))
+    result, sections = _validate_creative_pack(data, script_path)
+    result['creative_pack_sha256'] = hashlib.sha256(source).hexdigest()
+    return data, result, sections
+
+
+def _validate_creative_pack(data, script_path):
+    from doubao_seed3 import narration_sections, validate_narration_opening
+
+    config = load_config()
+    if not isinstance(data, dict):
+        raise ValueError('creative_pack.json must be a JSON object')
+    if type(data.get('schema')) is not int or data['schema'] != 1:
+        raise ValueError('creative_pack.schema must be the integer 1')
+
+    book = data.get('book')
+    if (not isinstance(book, dict) or not _nonempty_single_line(book.get('title'))
+            or any(mark in book['title'] for mark in '《》')):
+        raise ValueError('creative_pack.book.title is required')
+    collection_name = book.get('collection')
+    if collection_name not in config['collections']:
+        raise ValueError('creative_pack.book.collection must be one of: ' + ', '.join(config['collections']))
+    if 'target_minutes' in book and (type(book['target_minutes']) is not int or not 20 <= book['target_minutes'] <= 30):
+        raise ValueError('creative_pack.book.target_minutes must be an integer from 20 to 30')
+    if book.get('collection_action', 'suggest_create') not in ('existing', 'create', 'suggest_create'):
+        raise ValueError('creative_pack.book.collection_action is invalid')
+    for field in ('author', 'collection_reason', 'collection_description'):
+        if field in book and not _nonempty_single_line(book[field]):
+            raise ValueError(f'creative_pack.book.{field} must be a nonempty single line')
+
+    titles = validate_titles(data.get('titles'))
+    validate_description_and_tags(data.get('description'), data.get('tags'), book['title'], config)
+
+    cover = data.get('cover')
+    if not isinstance(cover, dict):
+        raise ValueError('creative_pack.cover is required')
+    for field in ('display_title', 'subtitle', 'scene_intent'):
+        if not _nonempty_single_line(cover.get(field)):
+            raise ValueError(f'creative_pack.cover.{field} is required')
+    if any(mark in cover['display_title'] for mark in '《》'):
+        raise ValueError('creative_pack.cover.display_title should omit book-name brackets')
+
+    notes = data.get('narration_notes', {})
+    if not isinstance(notes, dict) or type(notes.get('speak_chapter_headings', False)) is not bool:
+        raise ValueError('narration_notes.speak_chapter_headings must be a boolean')
+    hints = notes.get('pronunciation_hints', [])
+    if not isinstance(hints, list) or not all(_nonempty_single_line(hint) for hint in hints):
+        raise ValueError('narration_notes.pronunciation_hints must be a list of nonempty strings')
+    speak_headings = notes.get('speak_chapter_headings', False)
+
+    chapters = data.get('chapters')
+    if not isinstance(chapters, list) or len(chapters) < 2:
+        raise ValueError('creative_pack.chapters must list at least opening and one chapter')
+    limit = config['chapters']['max_name_characters']
+    chapter_summary = []
+    script_norm = None
+    script_sha256 = None
+    sections = None
+    if script_path is not None:
+        script_file = Path(script_path).resolve()
+        if not script_file.is_file():
+            raise ValueError(f'Missing script file: {script_file}')
+        script_raw = script_file.read_bytes()
+        script_text = script_raw.decode('utf-8-sig')
+        script_sha256 = hashlib.sha256(script_raw).hexdigest()
+        if not script_text.strip():
+            raise ValueError('script.md is empty')
+        sections = narration_sections(script_text, speak_chapter_headings=speak_headings)
+        body = narration_sections(script_text)
+        validate_narration_opening(body)
+        script_norm = normalize_anchor_text('\n'.join(body))
+
+    last_pos = -1
+    for idx, ch in enumerate(chapters):
+        if not isinstance(ch, dict):
+            raise ValueError(f'Chapter entry #{idx + 1} must be an object')
+        dtitle = ch.get('display_title')
+        anchor = ch.get('anchor_sentence')
+        if not _nonempty_single_line(dtitle):
+            raise ValueError(f'Chapter #{idx + 1}: missing or invalid display_title')
+        if dtitle != dtitle.strip():
+            raise ValueError(f'Chapter #{idx + 1}: remove spaces around display_title')
+        if len(dtitle) > limit:
+            raise ValueError(f'Chapter #{idx + 1} display_title exceeds {limit} characters: {dtitle}')
+        if not _nonempty_single_line(anchor) or len(normalize_anchor_text(anchor)) < 4:
+            raise ValueError(f'Chapter #{idx + 1} ({dtitle}): anchor_sentence must be at least 4 characters')
+        matched = None
+        if script_norm is not None:
+            anchor_norm = normalize_anchor_text(anchor)
+            pos = script_norm.find(anchor_norm)
+            if pos < 0:
+                raise ValueError(f'Chapter #{idx + 1} ({dtitle}): anchor_sentence not found in script.md: {anchor}')
+            if script_norm.find(anchor_norm, pos + 1) >= 0:
+                raise ValueError(f'Chapter #{idx + 1} ({dtitle}): anchor_sentence is repeated in script.md')
+            if pos < last_pos:
+                raise ValueError(f'Chapter #{idx + 1} ({dtitle}): anchor_sentence appears out of order in script.md')
+            if idx == 0 and pos != 0:
+                raise ValueError('Opening anchor_sentence must start the narration body')
+            last_pos = pos + len(anchor_norm)
+            matched = True
+        chapter_summary.append({
+            'display_title': dtitle,
+            'characters': len(dtitle),
+            'anchor_sentence': anchor,
+            'anchor_verified': matched,
+        })
+
+    pinned = validate_pinned_comment(data.get('pinned_comment'), required=True)
+
+    return {
+        'ok': True,
+        'book_title': book['title'],
+        'collection': collection_name,
+        'titles': titles,
+        'tags': data['tags'],
+        'chapters': chapter_summary,
+        'pinned_comment': pinned,
+        'speak_chapter_headings': speak_headings,
+        'script_checked': script_norm is not None,
+        'script_sha256': script_sha256,
+    }, sections
+
+
+def validate_chapter_timeline(chapters, audio, creative):
+    if not isinstance(chapters, dict):
+        raise ValueError('Chapter timeline must be a JSON object')
+    if chapters.get('audio_sha256') != audio['sha256']:
+        raise ValueError('Chapter timeline does not match the final audio')
+    if chapters.get('script_sha256') != creative['script_sha256']:
+        raise ValueError('Chapter timeline does not match the approved script')
+    if chapters.get('creative_pack_sha256') != creative['creative_pack_sha256']:
+        raise ValueError('Chapter timeline does not match creative_pack.json')
+
+    validate_chapters(chapters)
+    expected = creative['chapters']
+    rows = chapters['chapters']
+    if len(rows) != len(expected):
+        raise ValueError('Chapter timeline count does not match creative_pack.json')
+    duration = chapters.get('duration')
+    if type(duration) not in (int, float) or not math.isfinite(duration) or duration != audio['duration']:
+        raise ValueError('Chapter timeline duration does not match final audio')
+    previous = -1
+    for row, chapter in zip(rows, expected):
+        if (row['title'] != chapter['display_title']
+                or row.get('display_title', row['title']) != row['title']
+                or row.get('anchor_sentence') != chapter['anchor_sentence']):
+            raise ValueError('Chapter timeline title or anchor differs from creative_pack.json')
+        start = row.get('start')
+        if type(start) not in (int, float) or not math.isfinite(start) or not 0 <= start < duration or start <= previous:
+            raise ValueError('Invalid chapter timestamp ordering')
+        if row.get('timestamp') != chapter_timestamp(start, duration):
+            raise ValueError('Chapter timestamp label mismatch')
+        previous = start
+    if rows[0]['start'] != 0:
+        raise ValueError('Opening chapter must start at 00:00')
 
 
 def validate_package(path):
     from PIL import Image
+
     path = Path(path).resolve()
     project = path.parent.parent
-    data = json.loads(path.read_text(encoding='utf-8-sig'))
-    titles = validate_titles(data.get('titles'))
-    def nonempty(value):
-        return isinstance(value, str) and bool(value.strip())
-    config = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
-    book = json.loads((project / 'book.json').read_text(encoding='utf-8-sig'))
-    validate_description_and_tags(data.get('description'), data.get('tags'), book['title'], config)
-    collection = data.get('collection', {})
-    if collection.get('action') not in ['existing', 'create', 'suggest_create'] or not all(nonempty(collection.get(k)) for k in ['name', 'description', 'reason']):
-        raise ValueError('Missing collection recommendation')
-    if collection['name'] not in config['collections']:
-        raise ValueError('Choose one of the six configured collections')
+    raw = json.loads(path.read_text(encoding='utf-8-sig'))
+    if not isinstance(raw, dict):
+        raise ValueError('Publishing package must be a JSON object')
+    if raw.get('creative_pack', 'creative_pack.json') != 'creative_pack.json':
+        raise ValueError('Publishing must use the approved project creative_pack.json')
+    if 'creative_pack' not in raw and 'titles' in raw:
+        raise ValueError('Legacy release package; use a new package with approved creative_pack.json to regenerate')
+    pack, creative, _ = read_creative_pack(project)
+    book = pack['book']
+    collection = {
+        'action': book.get('collection_action', 'suggest_create'),
+        'name': book['collection'],
+        'description': book.get('collection_description', f"归入「{book['collection']}」核心合集"),
+        'reason': book.get('collection_reason', '按本期确认的合集归属'),
+    }
+    locked = {key: pack[key] for key in ('titles', 'description', 'tags', 'cover', 'pinned_comment')}
+    locked['collection'] = collection
+    for key, value in locked.items():
+        if key in raw and raw[key] != value:
+            raise ValueError(f'Publishing field {key} differs from creative_pack.json')
+    data = {**raw, **locked}
+
     def local_file(value):
-        if not nonempty(value) or Path(value).is_absolute():
+        if not _nonempty_single_line(value) or Path(value).is_absolute():
             raise ValueError('Expected project-relative file path')
         target = (project / value).resolve()
         if not target.is_relative_to(project) or not target.is_file():
             raise ValueError('Missing project file: ' + value)
         return target
-    chapters = json.loads(local_file(data.get('chapters_file')).read_text(encoding='utf-8-sig'))
-    validate_chapters(chapters)
-    audio = json.loads((project / 'audio/final.json').read_text(encoding='utf-8-sig'))
-    if chapters.get('audio_sha256') != audio['sha256'] or chapters.get('script_sha256') != hashlib.sha256((project / 'script.md').read_bytes()).hexdigest():
-        raise ValueError('Stale chapter audio/script version')
-    duration = chapters.get('duration')
-    if not isinstance(duration, (int, float)) or not math.isfinite(duration) or abs(duration - audio['duration']) > .1:
-        raise ValueError('Chapter duration does not match final audio')
-    previous = -1
-    for chapter in chapters['chapters']:
-        start = chapter.get('start')
-        if not isinstance(start, (int, float)) or not math.isfinite(start) or not previous < start < duration:
-            raise ValueError('Invalid chapter timestamp ordering')
-        seconds = math.floor(start)
-        stamp = (f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}' if duration >= 3600 else f'{seconds//60:02}:{seconds%60:02}')
-        if chapter.get('timestamp') != stamp:
-            raise ValueError('Chapter timestamp label mismatch')
-        previous = start
-    if chapters['chapters'][0]['start'] != 0:
-        raise ValueError('Missing opening at 00:00')
+
+    chapter_path = local_file(data.get('chapters_file', CHAPTER_TIMELINE))
+    if chapter_path != (project / CHAPTER_TIMELINE).resolve():
+        raise ValueError('Publishing and draft must use subtitles/chapter_timeline.json')
+    chapters = json.loads(chapter_path.read_text(encoding='utf-8-sig'))
+    audio = json.loads(local_file('audio/final.json').read_text(encoding='utf-8-sig'))
+    validate_chapter_timeline(chapters, audio, creative)
+    titles = creative['titles']
+    config = load_config()
+
     if set(data.get('covers', {})) != set(config['covers']['formats']):
         raise ValueError('Exactly two covers required: 3:4 and 4:3')
     cover_paths = {}
@@ -121,8 +364,15 @@ def render_package(path):
     lines += ['', '## 简介', '', data['description'], '', '## 推荐标签', '', ' '.join(data['tags']), '', '## 章节', '', '```text']
     lines += [f"{c['timestamp']} {c['title']}" for c in chapters['chapters']]
     c = data['collection']
-    action = {'existing': '建议归入已有合集', 'create': '建议新建合集', 'suggest_create': '建议新建（尚未核对已有合集）'}[c['action']]
-    lines += ['```', '', '## 合集建议', '', f"{action}：{c['name']}", '', c['description'], '', c['reason'], '', '## 封面', '']
+    action = {
+        'existing': '建议归入已有合集',
+        'create': '建议新建合集',
+        'suggest_create': '建议新建（尚未核对已有合集）',
+    }[c['action']]
+    lines += ['```', '', '## 合集建议', '', f"{action}：{c['name']}", '', c['description'], '', c['reason']]
+    if data.get('pinned_comment'):
+        lines += ['', '## 置顶评论（导流旧作）', '', data['pinned_comment']]
+    lines += ['', '## 封面', '']
     lines += [f'- [{ratio} 封面]({file.as_posix()})' for ratio, file in covers.items()]
     lines += ['', '基于当前最终配音时间；如发布视频增加片头、删减或变速，需重核章节时间。此包未自动上传或发布。', '']
     return '\n'.join(lines)
@@ -134,9 +384,16 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--chapters', action='store_true', help='Validate chapter names instead of platform titles')
     modes.add_argument('--package', action='store_true', help='Validate and render the complete publication package')
+    modes.add_argument('--creative', action='store_true', help='Validate Gemini creative_pack.json handoff contract')
+    parser.add_argument('--script', type=Path, help='Optional script.md path used with --creative to verify anchor sentences')
     parser.add_argument('--output', type=Path, help='Write publication Markdown to a new file')
     args = parser.parse_args()
     try:
+        if args.creative:
+            if args.output:
+                raise ValueError('--output requires --package')
+            print(json.dumps(validate_creative_pack(args.input, args.script), ensure_ascii=False, indent=2))
+            raise SystemExit(0)
         if args.package:
             text = render_package(args.input)
             if args.output:

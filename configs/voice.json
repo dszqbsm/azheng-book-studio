@@ -2,6 +2,7 @@
   "voice_id": "multi_male_youyoujunzi_v3_uranus_bigtts",
   "model_id": "doubao-seed-tts-3.0",
   "language_code": "zh",
+  "speak_chapter_headings": false,
   "output_format": {
     "format": "mp3",
     "sample_rate": 24000,

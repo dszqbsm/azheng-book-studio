@@ -1,32 +1,112 @@
 {
-  "source": "用户指定的发布约束，非平台规则实时查询",
+  "source": "用户指定的发布约束（v2.0：文案只读交接 + 去除助眠标签 + 3:4封面安全区），非平台规则实时查询",
   "require_all_platforms": true,
-  "tag_prefix": ["#读书", "#听书助眠", "#睡前听书", "#精读名著"],
-  "collections": ["思想新知", "认知成长", "社会运行", "经济金融", "文学人间", "历史兴衰"],
-  "required_deliverables": ["platform_titles", "description", "recommended_tags", "chapter_timestamps", "collection_recommendation", "covers"],
+  "tag_rules": {
+    "exact_count": 5,
+    "required_tags": [
+      "#读书分享",
+      "#精读名著"
+    ],
+    "forbidden_tags": [
+      "#听书助眠",
+      "#睡前听书",
+      "#睡前故事",
+      "#助眠听书",
+      "#催眠听书"
+    ],
+    "recommended_theme_tags": [
+      "#人性博弈",
+      "#成年人的清醒",
+      "#历史人物",
+      "#处世智慧",
+      "#人性透视",
+      "#经典重读"
+    ],
+    "require_book_title_tag": true
+  },
+  "collections": [
+    "文学人间",
+    "正史权谋",
+    "处世古籍"
+  ],
+  "legacy_collections": [
+    "思想新知",
+    "认知成长",
+    "社会运行",
+    "经济金融",
+    "历史兴衰",
+    "人间奇事"
+  ],
+  "required_deliverables": [
+    "platform_titles",
+    "description",
+    "recommended_tags",
+    "chapter_timestamps",
+    "collection_recommendation",
+    "pinned_comment",
+    "covers"
+  ],
   "covers": {
-    "style_id": "huaiyinhou-centered-v3",
+    "style_id": "huaiyinhou-centered-v4-safezone",
     "style_guide": "references/cover-style-v3.md",
     "typography": {
-      "reference_edition": "史记·淮阴侯列传 发布封面 v02",
+      "reference_edition": "史记·淮阴侯列传 发布封面 v02（3:4 升级顶留白安全区）",
       "align": "center_each_line_within_text_box",
-      "ink_srgb": {"minutes_number": "#901009", "minutes_label": "#0C2026", "title": "#0C2026", "subtitle": "#720D05"},
+      "ink_srgb": {
+        "minutes_number": "#901009",
+        "minutes_label": "#0C2026",
+        "title": "#0C2026",
+        "subtitle": "#720D05"
+      },
       "layouts": {
         "3:4": {
           "reference": "references/cover-samples/huaiyinhou-v02-3x4.jpg",
-          "box_pct_xyxy": [4, 1, 96, 45],
-          "ink_height_px": {"minutes_number": 170, "minutes_label": 100, "title": 225, "subtitle": 90}
+          "top_safe_margin_pct": 14,
+          "top_left_avoid_pct_xyxy": [
+            0,
+            0,
+            42,
+            14
+          ],
+          "box_pct_xyxy": [
+            4,
+            14,
+            96,
+            54
+          ],
+          "ink_height_px": {
+            "minutes_number": 128,
+            "minutes_label": 76,
+            "title": 200,
+            "subtitle": 80
+          }
         },
         "4:3": {
           "reference": "references/cover-samples/huaiyinhou-v02-4x3.jpg",
-          "box_pct_xyxy": [4, 10, 43, 79],
-          "ink_height_px": {"minutes_number": 150, "minutes_label": 80, "title": 190, "subtitle": 60}
+          "box_pct_xyxy": [
+            4,
+            10,
+            43,
+            79
+          ],
+          "ink_height_px": {
+            "minutes_number": 150,
+            "minutes_label": 80,
+            "title": 190,
+            "subtitle": 60
+          }
         }
       }
     },
     "formats": {
-      "3:4": {"width": 1080, "height": 1440},
-      "4:3": {"width": 1440, "height": 1080}
+      "3:4": {
+        "width": 1080,
+        "height": 1440
+      },
+      "4:3": {
+        "width": 1440,
+        "height": 1080
+      }
     },
     "additional_formats_by_default": false
   },
@@ -36,14 +116,26 @@
     "prefer_short_names": true,
     "include_opening_and_conclusion": true,
     "timestamp_format": "MM:SS，超过1小时使用HH:MM:SS",
-    "timing_source": "最终音视频真实时间轴；音频补录或视频剪辑后重新核对",
+    "timing_source": "最终音视频真实时间轴（通过 creative_pack.json 各章 anchor_sentence 定位）；音频补录或视频剪辑后重新核对",
     "allow_character_count_estimates": false
   },
   "counting": "Unicode码点数，包含标点、数字、字母与空格；避免emoji及组合字符",
   "platforms": {
-    "xiaohongshu": {"name": "小红书", "max_characters": 20},
-    "douyin": {"name": "抖音", "max_characters": 30},
-    "weixin_channels": {"name": "视频号", "max_characters": 16},
-    "kuaishou": {"name": "快手", "max_characters": null}
+    "xiaohongshu": {
+      "name": "小红书",
+      "max_characters": 20
+    },
+    "douyin": {
+      "name": "抖音",
+      "max_characters": 30
+    },
+    "weixin_channels": {
+      "name": "视频号",
+      "max_characters": 16
+    },
+    "kuaishou": {
+      "name": "快手",
+      "max_characters": null
+    }
   }
 }

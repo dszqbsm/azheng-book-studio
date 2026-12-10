@@ -1,26 +1,253 @@
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from publishing import CONFIG_PATH, validate_description_and_tags, validate_titles, validate_chapters
+from publishing import (
+    CONFIG_PATH,
+    CHAPTER_TIMELINE,
+    render_package,
+    validate_chapters,
+    validate_creative_pack,
+    validate_description_and_tags,
+    validate_titles,
+)
+from chapter_bar import load_chapters
+from chapter_timeline import build_chapter_timeline
+from core import digest, read, save
+from studio import check_creative, generate_voice
 
 
 class PublishingTests(unittest.TestCase):
-    def test_description_and_fixed_tag_order(self):
+    def sample_pack(self):
+        return {
+            'schema': 1,
+            'book': {
+                'title': '人世间',
+                'author': '梁晓声',
+                'target_minutes': 25,
+                'collection': '文学人间',
+                'collection_reason': '拆解普通人家庭里的责任分配',
+            },
+            'titles': {
+                'xiaohongshu': '《人世间》最懂事的老小往往最委屈',
+                'douyin': '《人世间》哥哥姐姐都走了，周秉昆替一家人扛下了什么？',
+                'weixin_channels': '《人世间》周秉昆扛下了什么？',
+                'kuaishou': '读透《人世间》：家里最没出息的老小，为什么往往扛下了最重的生活？',
+            },
+            'description': '《人世间》：哥哥姐姐奔赴远方，留在家里的周秉昆替全家扛下了最沉的日子。',
+            'tags': ['#读书分享', '#精读名著', '#成年人的清醒', '#人性博弈', '#人世间'],
+            'cover': {
+                'display_title': '人世间',
+                'subtitle': '最懂事的孩子，往往最委屈',
+                'scene_intent': '冬夜煤油灯下周秉昆端粥照顾病床母亲',
+            },
+            'chapters': [
+                {'display_title': '开场', 'anchor_sentence': '家里三个孩子，最先被留下的那一个'},
+                {'display_title': '最懂事的老小', 'anchor_sentence': '周秉义下了乡，周蓉追去了贵州'},
+                {'display_title': '结语：谁在兜底', 'anchor_sentence': '回过头再看那个冬夜'},
+            ],
+            'pinned_comment': '听完周秉昆的忍，建议接着听《茶馆》——同样守着家业硬扛，王利发为什么还是守不住？',
+            'narration_notes': {'speak_chapter_headings': False},
+        }
+
+    def test_description_and_sober_tags(self):
         config = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
-        tags = ['#读书', '#听书助眠', '#睡前听书', '#精读名著', '#容斋随笔']
-        validate_description_and_tags('《容斋随笔》：读史最怕的，是把故事当真。', tags, '《容斋随笔》', config)
+        tags = ['#读书分享', '#精读名著', '#人性博弈', '#成年人的清醒', '#人世间']
+        validate_description_and_tags('《人世间》：最懂事的孩子往往最委屈。', tags, '《人世间》', config)
+
+        # Segment book tag allowed for compound title like 史记·淮阴侯列传
+        shiji_tags = ['#读书分享', '#精读名著', '#历史人物', '#人性博弈', '#史记']
+        validate_description_and_tags('《史记·淮阴侯列传》：前脚请他救命，后脚夺他兵权。', shiji_tags, '史记·淮阴侯列传', config)
+
+        # Forbidden sleep tags rejected
+        for bad_tag in ('#听书助眠', '#睡前听书'):
+            with self.assertRaisesRegex(ValueError, 'Forbidden tags'):
+                validate_description_and_tags('《人世间》：一句话。', ['#读书分享', '#精读名著', bad_tag, '#人性博弈', '#人世间'], '人世间', config)
+
+        # Missing required tag rejected
+        with self.assertRaisesRegex(ValueError, 'Missing required tags'):
+            validate_description_and_tags('《人世间》：一句话。', ['#读书', '#精读名著', '#人性博弈', '#成年人的清醒', '#人世间'], '人世间', config)
+
+        # Wrong count or duplicate rejected
+        with self.assertRaisesRegex(ValueError, 'exactly 5 tags'):
+            validate_description_and_tags('《人世间》：一句话。', tags[:4], '人世间', config)
+        with self.assertRaisesRegex(ValueError, 'Duplicate tags'):
+            validate_description_and_tags('《人世间》：一句话。', ['#读书分享', '#精读名著', '#人性博弈', '#人性博弈', '#人世间'], '人世间', config)
+
+        # Two sentences rejected
         with self.assertRaises(ValueError):
-            validate_description_and_tags('先看故事。再读历史。', tags, '容斋随笔', config)
-        with self.assertRaises(ValueError):
-            validate_description_and_tags('一句话。', tags[::-1], '容斋随笔', config)
+            validate_description_and_tags('先看故事。再读历史。', tags, '人世间', config)
+
+    def test_creative_pack_validation_and_anchor_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pack_path = root / 'creative_pack.json'
+            script_path = root / 'script.md'
+            pack = self.sample_pack()
+            pack_path.write_text(json.dumps(pack, ensure_ascii=False), encoding='utf-8')
+            script_path.write_text(
+                '家里三个孩子，最先被留下的那一个，往往是平时最不吭声的。\n\n'
+                '## 第一章\n周秉义下了乡，周蓉追去了贵州，家里只剩下周秉昆。\n\n'
+                '## 结语\n回过头再看那个冬夜，才懂谁一直在兜底。\n',
+                encoding='utf-8',
+            )
+            res = validate_creative_pack(pack_path, script_path=script_path)
+            self.assertTrue(res['ok'])
+            self.assertTrue(res['script_checked'])
+            self.assertEqual(res['collection'], '文学人间')
+            self.assertFalse(res['speak_chapter_headings'])
+
+            # Missing anchor rejected
+            bad_pack = self.sample_pack()
+            bad_pack['chapters'][1]['anchor_sentence'] = '这句正文里根本不存在'
+            pack_path.write_text(json.dumps(bad_pack, ensure_ascii=False), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'anchor_sentence not found'):
+                validate_creative_pack(pack_path, script_path=script_path)
+
+            # Invalid collection rejected
+            bad_col = self.sample_pack()
+            bad_col['book']['collection'] = '人间奇事'
+            pack_path.write_text(json.dumps(bad_col, ensure_ascii=False), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'collection'):
+                validate_creative_pack(pack_path, script_path=script_path)
+
+    def test_package_inherits_creative_pack_and_renders_pinned_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / 'ep01'
+            for sub in ('audio', 'publishing', 'cover', 'subtitles'):
+                (project / sub).mkdir(parents=True)
+            script = project / 'script.md'
+            script.write_text('家里三个孩子，最先被留下的那一个。\n周秉义下了乡，周蓉追去了贵州。\n回过头再看那个冬夜。\n', encoding='utf-8')
+            (project / 'book.json').write_text(json.dumps({'title': '人世间'}, ensure_ascii=False), encoding='utf-8')
+            supplied_pack = project.parent / 'approved.json'
+            save(supplied_pack, self.sample_pack())
+            result = check_creative(project, supplied_pack)
+            self.assertTrue(result['script_checked'])
+            self.assertEqual(read(project / 'creative_pack.json'), self.sample_pack())
+            self.assertEqual(read(project / 'book.json')['minutes'], 25)
+            audio = {'file': 'audio/a.wav', 'sha256': 'abc123', 'duration': 1500.0}
+            save(project / 'audio/final.json', audio)
+            tokens = project / 'subtitles/tokens.json'
+            evidence = {
+                'audio_sha256': audio['sha256'], 'script_sha256': digest(script),
+                'tokens': [
+                    {'text': '家里三个孩子，最先被留下的那一个。', 'time': 0.13},
+                    {'text': '周秉义下了乡', 'time': 95.4},
+                    {'text': '，周蓉追去了贵州。', 'time': 96.1},
+                    {'text': '回过头再看那个冬夜。', 'time': 1320.2},
+                ],
+            }
+            save(tokens, evidence)
+            chapters = build_chapter_timeline(project, tokens)
+            self.assertEqual([c['start'] for c in chapters['chapters']], [0.0, 95.4, 1320.2])
+            labels, _ = load_chapters(project, project / CHAPTER_TIMELINE, audio, 30)
+            self.assertEqual([name for _, name in labels], ['开场', '最懂事的老小', '结语：谁在兜底'])
+            Image.new('RGB', (1080, 1440)).save(project / 'cover/c34.png')
+            Image.new('RGB', (1440, 1080)).save(project / 'cover/c43.png')
+            pkg = project / 'publishing/package_v01.json'
+            package = {
+                'creative_pack': 'creative_pack.json',
+                'chapters_file': CHAPTER_TIMELINE,
+                'covers': {'3:4': 'cover/c34.png', '4:3': 'cover/c43.png'},
+            }
+            save(pkg, package)
+
+            md = render_package(pkg)
+            self.assertIn('## 置顶评论（导流旧作）', md)
+            self.assertIn('建议接着听《茶馆》', md)
+            self.assertIn('#读书分享 #精读名著 #成年人的清醒 #人性博弈 #人世间', md)
+            self.assertIn('文学人间', md)
+            self.assertIn('01:35 最懂事的老小', md)
+            save(pkg, {**package, 'description': '这是替换简介。'})
+            with self.assertRaisesRegex(ValueError, 'description differs'):
+                render_package(pkg)
+            save(pkg, package)
+
+            invalid = self.sample_pack()
+            del invalid['pinned_comment']
+            save(project / 'creative_pack.json', invalid)
+            with self.assertRaisesRegex(ValueError, 'Missing pinned_comment'):
+                render_package(pkg)
+            save(project / 'creative_pack.json', {**self.sample_pack(), 'description': '新确认的简介。'})
+            with self.assertRaisesRegex(ValueError, 'does not match creative_pack'):
+                render_package(pkg)
+            save(project / 'creative_pack.json', self.sample_pack())
+
+            chapters['chapters'][1]['title'] = '改名'
+            save(project / CHAPTER_TIMELINE, chapters)
+            with self.assertRaisesRegex(ValueError, 'title or anchor differs'):
+                render_package(pkg)
+            evidence['tokens'].append({'text': '回过头再看那个冬夜。', 'time': 1400.1})
+            save(tokens, evidence)
+            with self.assertRaisesRegex(ValueError, 'repeated'):
+                build_chapter_timeline(project, tokens)
+
+    def test_paid_voice_guard_and_authorized_local_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            script = project / 'script.md'
+            body = ('家里三个孩子，最先被留下的那一个。\n'
+                    '## 第一章\n周秉义下了乡，周蓉追去了贵州。\n'
+                    '## 结语\n回过头再看那个冬夜。\n')
+            script.write_text(body, encoding='utf-8')
+            source = project / 'delivery.md'
+            source.write_text(body, encoding='utf-8')
+            with patch('studio.tool') as media, patch('studio.voice_api_key') as key, patch('doubao_seed3.synthesize') as send:
+                with self.assertRaisesRegex(ValueError, 'Missing creative_pack'):
+                    generate_voice(project, source, paid_authorized=True)
+                media.assert_not_called()
+                key.assert_not_called()
+                send.assert_not_called()
+
+                pack = self.sample_pack()
+                save(project / 'creative_pack.json', pack)
+                source.write_text('30分钟听完《人世间》\n' + body, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'minutes announcement'):
+                    generate_voice(project, source, paid_authorized=True)
+                source.write_text('周秉义下了乡，周蓉追去了贵州。', encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'differs from the approved script'):
+                    generate_voice(project, source, paid_authorized=True)
+                media.assert_not_called()
+                key.assert_not_called()
+                send.assert_not_called()
+
+                async def synthesize(sections, profile, key, partial):
+                    partial.write_bytes(b'mocked audio')
+                    return 'test-session'
+
+                send.side_effect = synthesize
+                with patch('doubao_protocol.validate_audio', return_value=5.0):
+                    audio = Path(generate_voice(project, source, paid_authorized=True, repair=True))
+                    self.assertTrue(read(audio.with_suffix('.json'))['repair'])
+                    source.write_text(body.replace('回过头', '[sad]回过头'), encoding='utf-8')
+                    audio = Path(generate_voice(project, source, paid_authorized=True))
+                    report = read(audio.with_suffix('.json'))
+                    self.assertIn('[sad]回过头', report['sent_text'])
+                    self.assertNotIn('第一章', report['sent_text'])
+
+    def test_schema_types_and_pinned_comment_are_enforced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'creative_pack.json'
+            for update, message in (
+                ({'schema': 99}, 'schema'),
+                ({'narration_notes': {'speak_chapter_headings': 'false'}}, 'boolean'),
+                ({'pinned_comment': '接着读《茶馆》和《围城》。'}, 'one related older work'),
+            ):
+                with self.subTest(message=message):
+                    save(path, {**self.sample_pack(), **update})
+                    with self.assertRaisesRegex(ValueError, message):
+                        validate_creative_pack(path)
 
     def test_chapter_name_limit(self):
-        self.assertEqual(validate_chapters({'chapters': [{'title': '字' * 12}]} )[0]['characters'], 12)
+        self.assertEqual(validate_chapters({'chapters': [{'title': '字' * 12}]})[0]['characters'], 12)
         with self.assertRaises(ValueError):
             validate_chapters({'chapters': [{'title': '字' * 12 + '？'}]})
+
     def titles(self):
         return dict(xiaohongshu='字' * 20, douyin='字' * 30,
                     weixin_channels='字' * 16, kuaishou='字' * 200)

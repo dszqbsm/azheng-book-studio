@@ -1,59 +1,57 @@
 ---
 name: azheng-book-studio
-description: 制作中文书籍解说和合集单集，从选定书目后生成 Gemini 写作提示词开始，支持独立写稿、配音、分镜、配图及剪映草稿。
+description: 阿正读人间多媒体执行工坊（v2.0）：接收外部定稿的 script.md 与 creative_pack.json（文案只读），负责前置校验、豆包 3.0 配音混音、本地 ASR 转录校字、章节锚点对齐、16:9 分镜配图、双比例封面制作、1920×1080 剪映草稿及发布包总装。
 ---
 
-# 阿正讲书工坊
+# 阿正讲书工坊（v2.0 文案只读执行模式）
 
-新一期选定书目或选篇后，按 [写作指南](modules/book-writing/GUIDE.md) 填写 [Gemini 文稿生成模板（DNA 1.0）](references/gemini-writing-prompt-v1.md)，交付含口播风格卡的首轮提示词及本期所需的续写口令。围绕一个核心问题，写清开头、逐章素材、字数与情绪功能，以及结尾方向。用户提供已有文稿或指定从某阶段开始时，从相应阶段接续。
+## 核心铁律：上游文案只读（Read-Only Copy）
 
-用户要求“按 azheng 准备发布”或“给我发布前需要的东西”时，默认执行 [发布指南](modules/publishing/GUIDE.md#按竞品研究制作发布内容)。小红书和抖音沿用本期 Gemini 给出的各自标题，两张封面使用 Gemini 的同一句副字。视频号和快手基于 Gemini 标题按平台适配。用户已指定的发布文案优先。
-用户要求准备发布时，一次性交付四平台标题及字数、一句话简介、固定四标签加书名标签、≤12字章节名及真实起始时间、合集归属或新建建议，以及两张完整封面。按 [封面设计指南](modules/cover-design/GUIDE.md) 用同一句副字比较两种构图，两种比例均采用《淮阴侯列传》v02 参照图。按发布配置固定各行中轴、字色、分层字高和文字区占幅，竖版上文下景，横版左文右景。交付前与对应比例参照图和近期作品按 156 px 宽并排复核。发布由用户操作。
-所有平台发布章节名统一不超过12字，尽量简短；章序、标点、空格若写入名称也计数，时间戳不计入名称。每次交付前校验，保留完整口播标题与真实时间。发布前还需给出合集归属建议：从发布指南的六类合集选择，确认存在时建议归入，否则建议新建；未知已有合集时不假定其存在，不自动创建或发布。
-章节时间必须来自最终音频/视频的真实时间轴，涵盖开场、正文各章和结语；不得按字数估时或沿用修补前的时间。
-发布标题生成规则：每次生成或修改发布标题，必须同时输出小红书、抖音、视频号、快手四个平台适配版本，不能只交付通用标题。小红书≤20字、抖音≤30字、视频号≤16字，快手不设字数上限；标点、数字、字母、空格均计入字数。交付前校验并标注字数，超限应重写，不机械截断。规则配置见 configs/publishing.json，发布流程见 modules/publishing/GUIDE.md。
-封面与开场使用分钟文案时，共用实际时长档位。用 `studio.py runtime-label PROJECT --seconds 秒数` 核对估时，合并后省略 --seconds 读取最终音频实测值。
-定稿及送配稿的首句默认使用分钟报题。整本用「N分钟听完《书名》」，合集选篇用「N分钟听完《合集书名》——《篇名》」。报题后接原定开场。初稿可暂写 N，送配前按 [配音指南](modules/voice/GUIDE.md#送配稿和合成) 换成具体分钟数，并按成片实测时长校正。用户明确指定其他分钟数、措辞或省略报题时，按当期要求执行。
-章节标题属于正式口播内容：默认朗读每章的章序与完整标题，以及结语标题；仅移除 Markdown 的 # 等格式标记，不得删除标题所在首行。只有用户明确要求时才省略标题。配音前核对标题与正文均在合成文本中，详见 modules/voice/GUIDE.md。
-配音默认采用《平凡的世界》确认的设置。悠悠君子 3.0、1.12 倍语速，使用「亲切、有起伏，像给朋友讲故事」等两条固定指令，全稿同会话连读。保留 24 kHz 单声道 64 kbps MP3 原声，后期在报题和各章完整标题及结语标题后各留 0.500 秒静音，输出 24 kHz 单声道 16 位 WAV 作为最终旁白。参数和凭据见 [配音指南](modules/voice/GUIDE.md)。
-配音阶段交付前完成混音。旁白单声道居中、增益 +3 dB，《养心安神曲（古琴）》保留立体声、增益 −32 dB，输出一条等长的 48 kHz、16 位双声道 WAV。这个完整版用于试听，也是剪映草稿直接使用的音频。纯旁白 WAV 保留作核对及补录母带。 [混音步骤](modules/voice/GUIDE.md#剪映混音)
-所有命令使用本技能 scripts/studio.py 的绝对路径；工作目录参数 PROJECT 必须在源码目录外。使用已配置媒体 Python。首次读 README.md 了解接口与限制。
+本技能已升级为**双脑单向流水线的本地执行引擎**：
+- **上游创意与全部文字由外部（Gemini + 用户）定稿后一次性输入**，标准交接物为两份文件：`script.md`（纯口播定稿）与 `creative_pack.json`（四平台标题、简介、5 个清醒标签、封面副字与画面意图、≤12 字章节名及锚点句、合集归属、置顶导流评论）。Schema 见 [creative_pack 交接规范](references/creative-pack-schema-v1.md)。
+- **严禁擅自改写文字**：Codex/Agent 不得私自修改 `script.md` 正文，也不得改写 `creative_pack.json` 中的标题、简介、标签、封面副字、章名或置顶评论。若前置校验发现超字数、黑名单标签、合集不合规或锚点句缺失，**立刻报错打回给用户/Gemini 修正，禁止替用户重写**。
+- 上游需要提示词时使用 [Gemini 双文件交接模板](references/gemini-writing-prompt-v1.md)。按 [写作指南](modules/book-writing/GUIDE.md) 入库确认稿件。
 
-只执行用户请求阶段；定稿后才可配音，付费前核对章节文本和配置，本次开发不得付费。真实完成情况用 status 检查；缺服务只输出任务队列，不声称已生成。
+## 端到端标准执行流
 
-新讲书的 Gemini 提示词按 [Writing DNA V1.0](references/writing-dna-v1.md) 和 [V1.0 叙事结构库](references/narrative-structures-v1.md) 填写。日常写作使用本期原著和核实资料。方法研究从 [V1 样本索引](references/benchmark/INDEX.md) 或 [第二轮研究](references/competitor-research-68/README.md) 按需查证。
+所有命令使用本技能 `scripts/studio.py` 的绝对路径；工作目录 `PROJECT` 必须在源码目录外；使用已配置媒体 Python。
 
-命令：`PY scripts/studio.py COMMAND PROJECT [OPTIONS]`
-- init --title 书名 --minutes 27：创建独立一期。
-- script --input 文稿：检查字数、重复并生成章节记录。修改单章后重新整合并执行；不调用配音。
-- voice --input 完整送配稿：确认文本范围和参数后使用 --paid-authorized，输出一条同会话连读的 MP3，记录实际送配文本、参数、时长和哈希。重配相邻章节时可传包含这些章节的送配稿。收费请求只执行一次。
-- mix-voice --input 纯旁白.wav --music 古琴立体声素材.wav --output PROJECT/audio/完整版配音.wav：渲染等长的立体声完整版。
-- audio --input 完整版配音.wav：导入并完整解码检查，登记为字幕、分镜、章节时间和剪映草稿的音频。
-- merge-audio --input 合并清单.json：用于已有独立音频的本地合并。按清单顺序合并，额外章间停顿默认0.5秒，取 configs/defaults.json 的 chapter_pause_seconds，记录真实时长与输入哈希。
-- asr：用户确认最终音频无误后，本地 Coli 保存原始JSON；Agent对照同版本定稿校字，使用 `scripts/subtitles.py` 的 `caption_boundaries` 按句末、逗号、分号、冒号、顿号和破折号拆分，用真实词元时间落点。单卡引用保留成对引号，跨卡引用在显示层移除外引号。详见 modules/audio-alignment/GUIDE.md。不得用字数估算时间。
-- storyboard --input cues.json --style 画风：按真实cue边界动态聚合；人工复核场景类型、切点与人物连续性。
-- queue：生成生图任务清单。新分镜配图默认 16:9 横图，生图参数和逐镜提示词均使用分镜记录的比例。
-- 实际生图前请用户选择 Codex 内置生图或 DevPoolAi · gpt-image-2.6。已明确指定方式或续跑同一已确认计划时直接采用。用 `image-backend PROJECT --backend codex|devpool` 记录选择。按本次授权范围逐镜生成、核验、登记，保留已有有效图与旧版本。方式选择与调用步骤见 [生图指南](modules/image-generation/GUIDE.md)。
-- draft：默认交付 16:9 横屏剪映草稿（1920×1080、30 fps），含白色粗体无描边字幕，默认字号 5，1920×1080 横屏对应剪映界面位置 Y = -900。标准顺序为配音确认→本地转录→Agent按定稿校正→生成真实时间短句字幕→分镜与配图→含字幕剪映草稿。字幕制作是正式阶段，不必等用户再次要求；明确要求无字幕时才跳过。详见modules/video-editing/GUIDE.md。不自动导出MP4，不声称剪映播放验收。
-- 动态章节条：使用最终配音的真实章节时间表，剪映草稿在画面顶部展示分段、当前章高亮及播放进度。接续时读取本期 chapter_timeline，缺失时从最终配音的 ASR 核对并保存 subtitles/chapter_timeline.json。草稿左上角默认全程叠加「阿正」竖印，有章节条时置于其下方。详见 modules/video-editing/GUIDE.md。
-- status / doctor：检查版本或依赖。失效阶段从上游重新生成，已有效产物复用。
+1. **初始化与文稿入库（零费用前置校验）**
+   - `PY scripts/studio.py init PROJECT --title 书名 --minutes 25`
+   - `PY scripts/studio.py script PROJECT --input script.md`
+   - `PY scripts/studio.py check-creative PROJECT --input creative_pack.json`
+   - 必须在调用付费配音前通过 `check-creative`，一次性校验四平台标题字数、5 个清醒标签（禁止 `#听书助眠` `#睡前听书` 等黑名单标签）、3 个核心合集（`文学人间` / `正史权谋` / `处世古籍`）、≤12 字章节名、置顶评论，以及每一章 `anchor_sentence` 是否按顺序真实存在于 `script.md` 中。
+2. **配音与立体声混音（1 次人工试听卡点）**
+   - **取消 0 秒口播报题与默认章标题朗读**：口播从正文第 1 句直接进入核心动作或现实处境，不再在 00:00 念“N分钟听完《书名》”，也不再在章间强制念“第 X 章”并插 0.500 秒静音（`configs/voice.json` 默认 `"speak_chapter_headings": false`）。`studio.py runtime-label` 仅用于封面分钟档与标题核对，彻底避免跨档位补录开头。
+   - 默认使用豆包 3.0 悠悠君子、1.12 倍语速及两条固定讲述指令。确认范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`，入口在付费前重新校验交接包和送配稿。
+   - 混音：`mix-voice` 将居中旁白 `+3 dB` 与立体声《养心安神曲（古琴）》`−32 dB` 渲染为等长 48 kHz 16 位双声道 WAV；登记为 `audio PROJECT --input 完整版配音.wav`。详见 [配音指南](modules/voice/GUIDE.md)。
+3. **本地转录、短句字幕与章节锚点对齐**
+   - 用户确认最终音频无误后，执行 `asr` 调用本地 Coli（sensevoice）保存原始 JSON。
+   - Agent 对照同版本 `script.md` 校字（不改文稿措辞），使用 `scripts/subtitles.py` 的 `caption_boundaries` 按句末、逗号、分号、冒号、顿号和破折号拆分短句，输出 `subtitles/captions.json`。
+   - Agent 复核真实词元并保存证据，使用 `chapter-timeline PROJECT --input PROJECT/subtitles/reviewed_tokens.json` 定位 `anchor_sentence`。剪映和发布包共用生成的 `subtitles/chapter_timeline.json`，开场固定 `00:00`，其余从各章实际起读词元取时。详见 [对齐指南](modules/audio-alignment/GUIDE.md)。
+4. **分镜、配图与双比例封面**
+   - `storyboard --input cues.json --style 画风` 按真实 cue 边界动态聚合；每镜必须带来可辨认的新画面信息，禁止跨镜复用同一成图；记录 `research/visual-bible.json`。
+   - 实际生图前请用户选择 `codex` 或 `devpool`（已确认或续跑时直接复用），用 `image-backend PROJECT --backend codex|devpool` 登记。分镜默认 16:9 横图。见 [生图指南](modules/image-generation/GUIDE.md)。
+   - **双比例封面（3:4 与 4:3）**：标题、副字与场景意图 100% 照搬 `creative_pack.json` 的 `cover` 字段，分钟档取 `studio.py runtime-label PROJECT` 实测值。**3:4 竖版必须严格执行顶部 14% 安全区**（文字框 `box_pct_xyxy: [4, 14, 96, 54]`），左上角 `0%–42% × 0%–14%` 绝对留白以避开抖音他人视角的 `置顶 / 未看 / X小时前` 角标。交付前与《淮阴侯列传》基准图缩至 156 px 宽并排复核。见 [封面规范](references/cover-style-v3.md) 与 [封面指南](modules/cover-design/GUIDE.md)。
+5. **剪映草稿与发布包总装**
+   - `draft` 默认交付 `1920×1080`、30 fps 横屏剪映草稿（白色粗体 5 号无描边字幕 `Y = -900` + 顶部动态章节条 + 左上角全程「阿正」朱红竖印）。不自动导出 MP4。见 [剪辑指南](modules/video-editing/GUIDE.md)。
+   - 准备发布包 `PROJECT/publishing/package_v01.json`（可直接写 `"creative_pack": "creative_pack.json"` 自动继承只读文案），运行：
+     `PY /技能绝对路径/scripts/publishing.py /项目绝对路径/publishing/package_v01.json --package --output /项目绝对路径/publishing/发布包_v01.md`
+   - 一次性交付包含四平台标题、一句话简介、5 个清醒标签、真实时间戳章节、合集建议、置顶导流评论与两张封面的完整发布包。不自动上传或发布。见 [发布指南](modules/publishing/GUIDE.md)。
 
-人物年龄服装、年代地点、参考图与场景ID需在 research/visual-bible.json 记录并补全每镜独立提示词。未指定画风先询问。商业资料只记录 book.json，不擅加荐书话术。
+## 核心命令速查
 
-送配稿保留章序、完整章标题和结语标题。交付前核对每章全文覆盖，逐处试听章间过渡。需要修复时，把接缝前后完整语义段落放进同一次会话重配，再用最终音频更新字幕、分镜和章节时间。详见 modules/voice/GUIDE.md。
+`PY scripts/studio.py COMMAND PROJECT [OPTIONS]`
+- `init --title 书名 --minutes 25`：创建独立一期项目。
+- `script --input script.md`：检查字数、重复句并登记定稿。
+- `check-creative --input creative_pack.json`：校验上游交接包（标题、5 清醒标签、合集、章名、置顶评论及锚点句存在性）并落盘同步 `book.json`。
+- `voice --input 完整送配稿 --paid-authorized`：豆包 3.0 同会话连读（默认剥离章标题）。
+- `mix-voice --input 纯旁白.wav --music 古琴素材.wav --output PROJECT/audio/完整版配音.wav`：渲染双声道完整混音。
+- `audio --input 完整版配音.wav`：完整解码校验并登记最终音频。
+- `chapter-timeline --input reviewed_tokens.json` 依据复核词元生成剪映与发布共用的章节表。
+- `runtime-label [--seconds 秒数]`：按实测时长计算封面与标题分钟档位。
+- `asr` / `storyboard` / `queue` / `image-backend` / `images` / `draft` / `status` / `doctor`：下游执行与校验。
 
-## Codex 逐章写作
+## 字幕切分硬规则
 
-用户指定由 Codex 写稿时，按 [写作指南](modules/book-writing/GUIDE.md) 进行。Codex 负责原创提案和逐章创作，脚本负责校验、任务生成、统稿与报告。
-1. 整理 research/sources.json，创建 writing-plan.json，按本期角度选择 book_type 和 A–H 主模式（格式见 references/writing-workflow-v1.md），先交付3至5选题及理由。
-2. `PY scripts/writing.py prepare PROJECT` 校验计划并输出选题、大纲和逐章任务。缺资料列gap，不编造引文。
-3. 依任务逐章写 chapters/编号.md，修改章节可只重新写该文件。
-4. `PY scripts/writing.py review PROJECT` 合并现有章节到script.md并生成script-review.json/md。未齐章、预算不足或证据未核验时标记未就绪，不自动进入配音。
-常规整本解说约 27 分钟、8,100 汉字，含开场、章标题和结语。分集按当期选篇和内容确定预算，成片实测上限 30:00。超时先精简稿件，再复核受影响的音频和时间轴。
-脚本的衔接检查是显式字段一致性检查。Codex 对照本期写作要求检查开头吸引力、正文递进和结尾回应，再核对语义、事实和 V2 十维评分。
-
-- 每个分镜必须带来可辨认的新画面信息，例如新增动作、表情变化、人物关系、关键物件或场景变化。相邻两镜缺少新增信息时合并为一镜，按原有真实语音时间覆盖两段，保留口播和字幕时轴，允许延长展示。只换机位、景别或轻微构图时，以是否增加叙事信息判断。禁止把同一张图绑定到任何两个分镜；跨段回访若必须保留切点，设计并生成有新增信息的独立画面。
-
-- 先写明每镜新增的可见事件，再用真实语音时间落切点。生图前查相邻镜及全片同事件镜头，每小批出图后并排复核。发现近似画面，合并相邻镜或重做独立画面，同步更新分镜表和生图队列。人物参考可用于造型连续；同一成图只用于所属镜头。交付时检查各镜文件路径和内容哈希均唯一。
-
-中英文冒号「：」「:」、顿号「、」和破折号「——」均为短句字幕的必切点，引用内部同样适用。连续的破折号合为一个切点。切点使用最终配音的真实词元时间，缺少可靠时间时复核对应音频与转录。卡尾冒号、顿号和破折号在显示层省略，保留文字完整覆盖。
+中英文冒号「：」「:」、顿号「、」和破折号「——」均为短句字幕必切点（引用内部同样适用），连续破折号合为一个切点；单卡引用保留成对引号，跨卡引用仅在显示层去掉外引号；卡尾停顿标点在显示层省略，保留完整文字覆盖。

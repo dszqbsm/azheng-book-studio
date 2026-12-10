@@ -1,8 +1,9 @@
-import argparse,hashlib,json,os,asyncio,uuid,subprocess
+import argparse,hashlib,json,os,asyncio,uuid,subprocess,re
 from pathlib import Path
 from core import *
 
 IMAGE_BACKENDS = ("codex", "devpool")
+VOICE_TAGS = re.compile(r'\[(?:sad|happy|angry|neutral|surprised|fearful|disgusted)\]', re.IGNORECASE)
 
 
 def image_backend(project, selection):
@@ -38,16 +39,52 @@ def voice_api_key():
  raise ValueError("Missing AZHENG_DOUBAO_API_KEY; never print credentials")
 
 
-def generate_voice(project, source, paid_authorized):
+def check_creative(project, source=None):
+    from publishing import read_creative_pack
+
+    pack, result, _ = read_creative_pack(project, source)
+    target = project / "creative_pack.json"
+    if source is not None and source.resolve() != target.resolve():
+        if not target.is_file() or read(target) != pack:
+            save(target, pack)
+        result["creative_pack_sha256"] = digest(target)
+    book_path = project / "book.json"
+    if book_path.is_file():
+        book = read(book_path)
+        metadata = {field: pack["book"][key] for key, field in
+                    (("title", "title"), ("author", "author"), ("target_minutes", "minutes"))
+                    if key in pack["book"]}
+        if any(book.get(key) != value for key, value in metadata.items()):
+            save(book_path, {**book, **metadata})
+    result["saved_to"] = str(target)
+    return result
+
+
+def comparable_narration(sections):
+    return "".join(VOICE_TAGS.sub("", "\n".join(sections)).split())
+
+
+def generate_voice(project, source, paid_authorized, repair=False):
     from doubao_protocol import validate_audio
-    from doubao_seed3 import narration_sections, synthesize
+    from doubao_seed3 import narration_sections, synthesize, validate_narration_opening
+    from publishing import read_creative_pack
 
     if not paid_authorized:
         raise ValueError("Paid synthesis disabled; confirm narration text and parameters before --paid-authorized")
-    if source is None:
-        raise ValueError("Provide the narration text with --input")
+    if source is None or not source.is_file():
+        raise ValueError("Provide an existing narration file with --input")
+    _, approval, approved_sections = read_creative_pack(project)
+    speak_headings = approval["speak_chapter_headings"]
     raw = source.read_bytes()
-    sections = narration_sections(raw.decode("utf-8-sig"))
+    text = raw.decode("utf-8-sig")
+    validate_narration_opening(narration_sections(VOICE_TAGS.sub("", text)))
+    sections = narration_sections(text, speak_chapter_headings=speak_headings)
+    expected, actual = comparable_narration(approved_sections), comparable_narration(sections)
+    if repair:
+        if not actual or actual not in expected:
+            raise ValueError("Repair narration must be a contiguous excerpt of the approved script")
+    elif not actual or actual != expected:
+        raise ValueError("Narration differs from the approved script; use the approved full text or --repair for a local repair")
     profile = read(Path(__file__).resolve().parents[1] / "configs/voice.json")
     ffprobe, ffmpeg = tool("ffprobe"), tool("ffmpeg")
     key = voice_api_key()
@@ -61,10 +98,14 @@ def generate_voice(project, source, paid_authorized):
         sent_text = "\n\n".join(sections)
         save(metadata_path, {
             "text_sha256": hashlib.sha256(raw).hexdigest(),
+            "script_sha256": approval["script_sha256"],
+            "creative_pack_sha256": approval["creative_pack_sha256"],
             "sent_text": sent_text,
             "sent_text_sha256": hashlib.sha256(sent_text.encode("utf-8")).hexdigest(),
             "audio_sha256": digest(partial),
             "profile": profile,
+            "speak_chapter_headings": speak_headings,
+            "repair": repair,
             "duration": duration,
             "session_id": session_id,
             "section_count": len(sections),
@@ -79,20 +120,27 @@ def generate_voice(project, source, paid_authorized):
 
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
+ ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
+ ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
  ap.add_argument("--music", type=Path, help="Stereo background music for mix-voice")
  ap.add_argument("--output", type=Path, help="New delivery WAV for mix-voice")
  args=ap.parse_args();p=args.project.resolve();c=args.command
  if args.backend is not None and c != "image-backend":
   ap.error("--backend is only valid with image-backend")
+ if args.repair and c != "voice":
+  ap.error("--repair is only valid with voice")
  if c=="init": result=init(p,args.title,args.minutes)
  elif c=="status": result=status(p)
  elif c=="runtime-label":
   from runtime_label import runtime_label
   seconds=args.seconds if args.seconds is not None else read(p/"audio/final.json")["duration"]
-  result=runtime_label(seconds,read(p/"book.json")["title"])
+  result=runtime_label(seconds)
  elif c=="script": result=ingest(p,args.input)
+ elif c=="check-creative": result=check_creative(p,args.input)
+ elif c=="chapter-timeline":
+  from chapter_timeline import build_chapter_timeline
+  result=build_chapter_timeline(p,args.input)
  elif c=="audio": result=audio(p,args.input)
  elif c=="merge-audio":
   from merge_audio import merge_audio
@@ -119,7 +167,7 @@ def main():
   import importlib.util
   result={n:bool(shutil.which(n)) for n in ["ffmpeg","ffprobe","coli"]};result.update({n:bool(importlib.util.find_spec(n)) for n in ["PIL","pyJianYingDraft","websockets"]})
  elif c=="voice":
-  result=generate_voice(p,args.input,args.paid_authorized)
+  result=generate_voice(p,args.input,args.paid_authorized,repair=args.repair)
  elif c=="asr":
   a=read(p/"audio/final.json");cmd=[tool("coli"),"asr","-j","--model","sensevoice","--language","zh",str(p/a["file"])];proc=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",check=True);result=json.loads(proc.stdout);save(p/"subtitles"/("raw_"+uuid.uuid4().hex+".json"),result)
  print(json.dumps(result,ensure_ascii=False,indent=2))

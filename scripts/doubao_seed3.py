@@ -11,24 +11,32 @@ import uuid
 URL = "wss://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming-input"
 CLOSED = "TTS_STREAM_FINAL_REASON_CLOSED"
 SECTION_HEADING = re.compile(r"^(?:第[零〇一二三四五六七八九十百两0-9]+章|结语)(?=$|[\s｜|：:、.．])")
+LOCAL_PROFILE_KEYS = {"voice_id", "speak_chapter_headings"}
+RUNTIME_ANNOUNCEMENT = re.compile(
+    r"^\s*[「“\"']?\s*(?:[0-9０-９]+|[零〇一二三四五六七八九十百两]+|[NnＸXx]+)"
+    r"\s*分钟\s*(?:听完|听懂|读完|讲完|听[《〈]|读[《〈])"
+)
 
 
-def narration_sections(text):
-    """Keep spoken headings and paragraph breaks, including in plain-text input."""
+def narration_sections(text, speak_chapter_headings=False):
+    """Split narration into consecutive sections; omit chapter headings by default."""
     sections = []
     lines = []
-    for line in text.splitlines():
-        markdown_heading = re.match(r"^[ \t]{0,3}#{1,6}[ \t]+(.+?)\s*$", line)
-        if markdown_heading:
-            line = markdown_heading.group(1)
-        if markdown_heading or line.strip() == "开场" or SECTION_HEADING.match(line.strip()):
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        markdown_heading = re.match(r"^[ \t]{0,3}#{1,6}[ \t]+(.+?)\s*$", raw_line)
+        heading_text = markdown_heading.group(1).strip() if markdown_heading else stripped
+        is_heading = bool(markdown_heading) or stripped == "开场" or bool(SECTION_HEADING.match(stripped))
+        if is_heading:
             section = "\n".join(lines).strip()
             if section:
                 sections.append(section)
             lines = []
-            if line.strip() == "开场":
+            if heading_text == "开场" or not speak_chapter_headings:
                 continue
-        lines.append(line)
+            lines.append(heading_text)
+            continue
+        lines.append(raw_line)
     section = "\n".join(lines).strip()
     if section:
         sections.append(section)
@@ -37,8 +45,15 @@ def narration_sections(text):
     return sections
 
 
+def validate_narration_opening(sections):
+    if not sections:
+        raise ValueError("The approved narration has no spoken text")
+    if RUNTIME_ANNOUNCEMENT.match(sections[0]):
+        raise ValueError("The narration starts with a minutes announcement; approve a version that opens with the story")
+
+
 async def stream_session(socket, sections, profile, session_id, output):
-    init = {name: value for name, value in profile.items() if name != "voice_id"}
+    init = {name: value for name, value in profile.items() if name not in LOCAL_PROFILE_KEYS}
     await socket.send(json.dumps(dict(init, event="init", session_id=session_id), ensure_ascii=False))
 
     async def receive():

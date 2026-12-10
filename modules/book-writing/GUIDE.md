@@ -1,15 +1,17 @@
-# 讲书写作
+# 讲书文稿与上游交接
 
-## 第一步是交付 Gemini 写作提示词
+## 默认模式（v2.0）：接收外部定稿与交接包
 
-选定书目或选篇后，按 [Gemini 文稿生成模板（DNA 1.0）](../../references/gemini-writing-prompt-v1.md) 填好本期内容，交付一份可直接复制给 Gemini 的完整提示词。先定一个观众关心、原著足以回答的问题，再写清本期的开头、主要素材、情绪变化和结尾方向。收到稿件后接着审稿和定稿。已有文稿的期次从审稿或用户指定的阶段接续。
+当前流程中，**选书、原创口播定稿与全部文字包装（标题、简介、标签、封面副字、章名、置顶评论）统一在外部由 Gemini 与用户定稿**，一次性交付两份文件进入本项目：
+1. `script.md`：纯口播定稿（首句直接进入反常动作或现实痛点，不写“N分钟听完《书名》”口播报幕；不插二次频道报幕；保留 `##` 分章标记供结构参考，配音默认不朗读）。
+2. `creative_pack.json`：按 [creative_pack 规范](../../references/creative-pack-schema-v1.md) 填写的只读文案合同。
 
-Codex 构思时读完模板所列三份资料，把口播风格卡直接写入首轮提示词，按章给出原著依据、情绪功能和字数。每轮停在完整章末。长稿交付同一对话用的续写口令，末轮写完结语后收小红书标题（不超过 20 字）、抖音标题（不超过 30 字）和一句封面副字。审稿时按轮次拼接正文，核对各章齐全、接缝连贯，另存这三项文字供 [发布包和封面](../publishing/GUIDE.md#按竞品研究制作发布内容) 使用。
+入库步骤：
+1. `PY scripts/studio.py script PROJECT --input script.md`
+2. `PY scripts/studio.py check-creative PROJECT --input creative_pack.json`
 
-## 审稿
+若校验失败（如标题超字数、误带 `#听书助眠` 等黑名单标签、章名超 12 字或 `anchor_sentence` 与 `script.md` 不匹配），**直接向用户报告具体错误条目，由上游修正后重新入库，严禁执行端私自代改文案**。
 
-先读开头几句话，确认已经进入具体场景或矛盾。再沿正文核对各章怎样用人物行动、选择、原著观点或例证推进本期问题，结尾能否给听众一个清楚的回答。核对引文、事实、叙事和 [V2 十维量表](../../references/script-quality-rubric-v2.md)。缺章或未满预算的样稿标明实际范围。
+## 上游提示词
 
-## Codex 逐章写作
-
-用户指定由 Codex 写稿时，按 [叙事结构](../../references/narrative-structures-v2.md) 和 [计划格式](../../references/writing-workflow-v1.md) 准备 3 至 5 个选题、章节卡和来源表。运行 `writing.py prepare`，写入 `chapters/编号.md`，再运行 `review` 生成纯口播 `script.md` 和报告。重写单章后重新统稿。脚本检查结构、显式衔接、重复段落和预算。
+需要上游提示词时使用 [Gemini 双文件交接模板](../../references/gemini-writing-prompt-v1.md)。长稿可以分轮，待用户确认全稿后再填写整期的 `creative_pack.json`。如果用户显式要求 Codex 辅助写稿，可参考 [逐章写作计划](../../references/writing-workflow-v1.md)，成品仍按新版双文件交接。

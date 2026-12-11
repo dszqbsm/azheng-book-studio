@@ -243,6 +243,41 @@ class PublishingTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         validate_creative_pack(path)
 
+    def test_optional_screen_copy_is_validated_without_a_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'creative_pack.json'
+            pack = self.sample_pack()
+            save(path, pack)
+            self.assertTrue(validate_creative_pack(path)['ok'])
+
+            good = {'top_line1': '字' * 15, 'top_line2': '问' * 15, 'bottom_tagline': '文' * 14}
+            save(path, {**pack, 'screen_copy': good})
+            self.assertTrue(validate_creative_pack(path)['ok'])
+            for field, invalid in (
+                ('top_line1', '字' * 16),
+                ('top_line2', '问' * 16),
+                ('bottom_tagline', '文' * 15),
+                ('top_line1', '两\n行'),
+                ('top_line2', '两\u2028行'),
+                ('top_line1', ' 标题'),
+                ('top_line2', '标题　'),
+                ('bottom_tagline', ''),
+                ('bottom_tagline', 123),
+                ('bottom_tagline', None),
+            ):
+                with self.subTest(field=field, invalid=invalid):
+                    save(path, {**pack, 'screen_copy': {**good, field: invalid}})
+                    with self.assertRaisesRegex(ValueError, rf'screen_copy\.{field}'):
+                        validate_creative_pack(path)
+            save(path, {**pack, 'screen_copy': None})
+            with self.assertRaisesRegex(ValueError, 'screen_copy must be a JSON object'):
+                validate_creative_pack(path)
+            incomplete = dict(good)
+            del incomplete['bottom_tagline']
+            save(path, {**pack, 'screen_copy': incomplete})
+            with self.assertRaisesRegex(ValueError, r'screen_copy\.bottom_tagline'):
+                validate_creative_pack(path)
+
     def test_chapter_name_limit(self):
         self.assertEqual(validate_chapters({'chapters': [{'title': '字' * 12}]})[0]['characters'], 12)
         with self.assertRaises(ValueError):

@@ -1,9 +1,9 @@
 ---
 name: azheng-book-studio
-description: 阿正读人间多媒体执行工坊（v2.0）：接收外部定稿的 script.md 与 creative_pack.json（文案只读），负责前置校验、豆包 3.0 配音混音、本地 ASR 转录校字、章节锚点对齐、16:9 分镜配图、双比例封面制作、1920×1080 剪映草稿及发布包总装。
+description: 阿正读人间多媒体执行工坊（v2.1），接收外部定稿与只读文案包，执行配音、转录、分镜配图、封面和发布包，复用 16:9 分镜生成默认 9:16 剪映草稿。
 ---
 
-# 阿正讲书工坊（v2.0 文案只读执行模式）
+# 阿正讲书工坊（v2.1 文案只读执行模式）
 
 ## 核心铁律：上游文案只读（Read-Only Copy）
 
@@ -34,7 +34,7 @@ description: 阿正读人间多媒体执行工坊（v2.0）：接收外部定稿
    - 实际生图前请用户选择 `codex` 或 `devpool`（已确认或续跑时直接复用），用 `image-backend PROJECT --backend codex|devpool` 登记。分镜默认 16:9 横图。见 [生图指南](modules/image-generation/GUIDE.md)。
    - **双比例封面（3:4 与 4:3）**：标题、副字与场景意图 100% 照搬 `creative_pack.json` 的 `cover` 字段，分钟档取 `studio.py runtime-label PROJECT` 实测值。**3:4 竖版必须严格执行顶部 14% 安全区**（文字框 `box_pct_xyxy: [4, 14, 96, 54]`），左上角 `0%–42% × 0%–14%` 绝对留白以避开抖音他人视角的 `置顶 / 未看 / X小时前` 角标。交付前与《淮阴侯列传》基准图缩至 156 px 宽并排复核。见 [封面规范](references/cover-style-v3.md) 与 [封面指南](modules/cover-design/GUIDE.md)。
 5. **剪映草稿与发布包总装**
-   - `draft` 默认交付 `1920×1080`、30 fps 横屏剪映草稿（白色粗体 5 号无描边字幕 `Y = -900` + 顶部动态章节条 + 左上角全程「阿正」朱红竖印）。不自动导出 MP4。见 [剪辑指南](modules/video-editing/GUIDE.md)。
+   - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，复用全部 16:9 分镜图。竖屏使用对称暖棕框架、2 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
    - 准备发布包 `PROJECT/publishing/package_v01.json`（可直接写 `"creative_pack": "creative_pack.json"` 自动继承只读文案），运行：
      `PY /技能绝对路径/scripts/publishing.py /项目绝对路径/publishing/package_v01.json --package --output /项目绝对路径/publishing/发布包_v01.md`
    - 一次性交付包含四平台标题、一句话简介、5 个清醒标签、真实时间戳章节、合集建议、置顶导流评论与两张封面的完整发布包。不自动上传或发布。见 [发布指南](modules/publishing/GUIDE.md)。

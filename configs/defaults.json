@@ -2,6 +2,30 @@
   "width": 1920,
   "height": 1080,
   "fps": 30,
+  "default_layout": "vertical",
+  "vertical": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "scene_top": 620,
+    "scene_height": 608,
+    "chapter_bar_height": 56,
+    "seal": {"x": 20, "offset_y": 18, "height": 70},
+    "background": {
+      "window": "#372418",
+      "outer": "#130D0A",
+      "fade_distance": 392,
+      "bottom_fade_start": 1620,
+      "bottom": "#090605"
+    },
+    "divider": {"height": 2, "color": "#A78554"},
+    "badge": {"asset": null, "center_y": 1445, "max_height": 120, "max_width": 600},
+    "text_margin": 64,
+    "screen_copy": {
+      "top_line1": {"center_y": 344, "ink_height": 65, "color": "#E6C27A"},
+      "top_line2": {"center_y": 425, "ink_height": 54, "color": "#EFE3C8"}
+    }
+  },
   "chapter_pause_seconds": 0.5,
   "subtitles": true,
   "hanzi_per_minute": 300,

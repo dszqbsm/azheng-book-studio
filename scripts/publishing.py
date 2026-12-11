@@ -123,14 +123,16 @@ def chapter_timestamp(start, duration):
     return f'{seconds // 60:02}:{seconds % 60:02}'
 
 
-def read_creative_pack(project, pack_path=None):
+def read_creative_pack(project, pack_path=None, *, require_screen_copy=False):
     pack_path = project / 'creative_pack.json' if pack_path is None else pack_path
     script_path = project / 'script.md'
     if not pack_path.is_file():
+        if require_screen_copy:
+            raise ValueError('Vertical drafts require screen_copy in creative_pack.json')
         raise ValueError('Missing creative_pack.json; run studio.py check-creative')
     if not script_path.is_file():
         raise ValueError('Missing script.md; register the approved script first')
-    return _read_creative_pack(pack_path, script_path)
+    return _read_creative_pack(pack_path, script_path, require_screen_copy=require_screen_copy)
 
 
 def validate_creative_pack(pack_path, script_path=None):
@@ -139,16 +141,27 @@ def validate_creative_pack(pack_path, script_path=None):
     return result
 
 
-def _read_creative_pack(pack_path, script_path):
+def validate_screen_copy(screen_copy):
+    if not isinstance(screen_copy, dict):
+        raise ValueError('creative_pack.screen_copy must be a JSON object')
+    for field, limit in (('top_line1', 15), ('top_line2', 15), ('bottom_tagline', 14)):
+        value = screen_copy.get(field)
+        if not _nonempty_single_line(value) or value.splitlines() != [value] or value != value.strip():
+            raise ValueError(f'creative_pack.screen_copy.{field} must be a nonempty single line without edge spaces')
+        if len(value) > limit:
+            raise ValueError(f'creative_pack.screen_copy.{field} exceeds {limit} characters')
+
+
+def _read_creative_pack(pack_path, script_path, *, require_screen_copy=False):
     pack_path = Path(pack_path).resolve()
     source = pack_path.read_bytes()
     data = json.loads(source.decode('utf-8-sig'))
-    result, sections = _validate_creative_pack(data, script_path)
+    result, sections = _validate_creative_pack(data, script_path, require_screen_copy=require_screen_copy)
     result['creative_pack_sha256'] = hashlib.sha256(source).hexdigest()
     return data, result, sections
 
 
-def _validate_creative_pack(data, script_path):
+def _validate_creative_pack(data, script_path, *, require_screen_copy=False):
     from doubao_seed3 import narration_sections, validate_narration_opening
 
     config = load_config()
@@ -156,6 +169,11 @@ def _validate_creative_pack(data, script_path):
         raise ValueError('creative_pack.json must be a JSON object')
     if type(data.get('schema')) is not int or data['schema'] != 1:
         raise ValueError('creative_pack.schema must be the integer 1')
+
+    if require_screen_copy and 'screen_copy' not in data:
+        raise ValueError('Vertical drafts require creative_pack.screen_copy')
+    if 'screen_copy' in data:
+        validate_screen_copy(data['screen_copy'])
 
     book = data.get('book')
     if (not isinstance(book, dict) or not _nonempty_single_line(book.get('title'))

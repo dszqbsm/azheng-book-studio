@@ -4,7 +4,7 @@
 
 当前流程中，**选书、原创口播定稿与全部文字包装（标题、简介、标签、封面副字、章名、置顶评论）统一在外部由 Gemini 与用户定稿**，一次性交付两份文件进入本项目：
 1. `script.md`：纯口播定稿（首句直接进入反常动作或现实痛点，不写“N分钟听完《书名》”口播报幕；不插二次频道报幕；保留 `##` 分章标记供结构参考，配音默认不朗读）。
-2. `creative_pack.json`：按 [creative_pack 规范](../../references/creative-pack-schema-v1.md) 填写的只读文案合同。
+2. `creative_pack.json` 是按 [交接规范](../../references/creative-pack-schema-v1.md) 填写的只读文案包。默认 9:16 草稿使用其中的 `screen_copy`，两行标题各不超过 15 字，栏目语不超过 14 字，每项均为去除首尾空白后的非空单行原文。
 
 入库步骤：
 1. `PY scripts/studio.py script PROJECT --input script.md`

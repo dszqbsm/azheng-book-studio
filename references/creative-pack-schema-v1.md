@@ -19,10 +19,16 @@
 | `cover.display_title` | 是 | 封面主书名/篇名（不含书名号） | 3:4 与 4:3 封面排字 |
 | `cover.subtitle` | 是 | 两张封面共用的同一句副字 | 3:4 与 4:3 封面副字（只读照搬） |
 | `cover.scene_intent` | 是 | 人物动作、场景与情绪焦点说明 | 封面生图构图依据 |
+| `screen_copy` | 默认竖屏必填 | 仅制作显式横屏时可省略。提供时必须是包含以下三项的对象 | 默认 9:16 草稿的标题和栏目语 |
+| `screen_copy.top_line1` | 随对象必填 | 单行非空，最多 15 字，首尾无空白 | 顶部暖金第一行 |
+| `screen_copy.top_line2` | 随对象必填 | 单行非空，最多 15 字，首尾无空白 | 顶部浅米金第二行 |
+| `screen_copy.bottom_tagline` | 随对象必填 | 单行非空，最多 14 字，首尾无空白 | 底部栏目语 |
 | `chapters` | 是 | 至少两项。每项有 `display_title`（≤12 字）和 `anchor_sentence`（至少 4 个可匹配字符）。锚点取各段正文开头唯一的连续文字，并按稿件顺序列出。开场锚点从正文首字起。 | ASR 词元时间定位、顶部动态章节条与平台章节时间表 |
 | `pinned_comment` | 是 | 1–2 行。用《》标记一条已确认的相关旧作，并说明推荐理由。 | 发布后置顶评论导流 |
 | `narration_notes.speak_chapter_headings` | 否 | 布尔值，默认 `false` | 控制豆包送配时是否朗读 `##` 章标题 |
 | `narration_notes.pronunciation_hints` | 否 | 字符串列表 | 供配音前复核生僻字/人名读音 |
+
+标点、数字、字母和内部空格各计一个 Unicode 字符。上游分别确认三行原文。本地草稿原样排字，长行在固定宽度内调整字宽。默认的 `draft PROJECT` 会在缺失或不合规时报错。底部按 `book.collection` 匹配 `assets/badges/<collection>.png`，素材缺失时才按已确认的 `bottom_tagline` 绘制。使用静态徽章时也须交接完整的 `screen_copy`。
 
 ## 标准示例
 
@@ -48,6 +54,11 @@
     "display_title": "人世间",
     "subtitle": "最懂事的孩子，往往最委屈",
     "scene_intent": "冬夜东北老屋煤油灯下，年轻周秉昆端着热粥照顾病床上的母亲，窗外大雪纷飞，屋里暖光微弱却稳重"
+  },
+  "screen_copy": {
+    "top_line1": "《人世间》最懂事的孩子",
+    "top_line2": "为什么总是他留下？",
+    "bottom_tagline": "阿正读人间 · 文学人间"
   },
   "chapters": [
     { "display_title": "开场", "anchor_sentence": "家里三个孩子，最先被留下的那一个" },

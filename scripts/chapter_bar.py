@@ -33,7 +33,7 @@ def chapter_bar_height(height):
     return max(28, round(height * .075))
 
 
-def add_chapter_bar(d, script, materials, width, height, fps, chapters, end):
+def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *, y_offset=0, bar_height=None):
     from PIL import Image, ImageDraw, ImageFont
 
     def micros(frame):
@@ -41,7 +41,11 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end):
 
     frames = [frame for frame, _ in chapters] + [end]
     edges = [round(width * frame / end) for frame in frames]
-    bar_height = chapter_bar_height(height)
+    default_height = bar_height is None
+    bar_height = chapter_bar_height(height) if default_height else bar_height
+    if y_offset < 0 or bar_height <= 0 or y_offset + bar_height > height:
+        raise ValueError('Chapter bar is outside the canvas')
+    bottom = y_offset + bar_height - 1
     font_path = Path("C:/Windows/Fonts/msyhbd.ttc")
     font = ImageFont.truetype(str(font_path), max(12, round(bar_height * .43)))
     script.append_track(d.TrackSpec(d.TrackType.video, "Chapter bar"))
@@ -54,17 +58,18 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end):
             if right <= left:
                 continue
             selected = index == active
-            draw.rectangle((left, 0, right - 1, bar_height - 1), fill=(26, 24, 21, 224))
+            draw.rectangle((left, y_offset, right - 1, bottom), fill=(26, 24, 21, 224))
             if selected:
-                draw.rectangle((left, 0, right - 1, bar_height - 1), fill=(102, 73, 31, 245))
+                draw.rectangle((left, y_offset, right - 1, bottom), fill=(102, 73, 31, 245))
             if index:
-                draw.line((left, 0, left, bar_height - 1), fill=(255, 255, 255, 105))
+                draw.line((left, y_offset, left, bottom), fill=(255, 255, 255, 105))
             label = title
+            ink = (255, 226, 153) if selected else (244, 242, 237)
             while label and font.getlength(label) > right - left - 12:
                 label = label[:-2] + "…" if len(label) > 2 else ""
             if label:
-                draw.text(((left + right) / 2, bar_height / 2), label, font=font, anchor="mm",
-                          fill=(255, 226, 153) if selected else (244, 242, 237))
+                draw.text(((left + right) / 2, y_offset + bar_height / 2), label, font=font, anchor="mm",
+                          fill=ink)
         image_path = materials / f"chapter_bar_{active + 1:02}.png"
         canvas.save(image_path)
         duration = micros(frames[active + 1]) - micros(start)
@@ -74,7 +79,8 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end):
     cursor = Image.new("RGBA", (width, height))
     center = width // 2
     radius = max(2, round(height * .005))
-    ImageDraw.Draw(cursor).ellipse((center - radius, bar_height - 2 * radius, center + radius, bar_height),
+    cursor_bottom = min(height - 1, bottom + default_height)
+    ImageDraw.Draw(cursor).ellipse((center - radius, cursor_bottom - 2 * radius, center + radius, cursor_bottom),
                                   fill=(255, 211, 96))
     cursor_path = materials / "chapter_progress.png"
     cursor.save(cursor_path)

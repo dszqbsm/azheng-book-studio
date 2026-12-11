@@ -1,12 +1,22 @@
 {
   "enabled_by_default": true,
-  "size": 5,
   "bold": true,
-  "color": [1, 1, 1],
-  "position_y": -0.8333333333333334,
-  "max_line_width": 0.82,
   "auto_wrapping": true,
+  "border": {"alpha": 0.9, "color": [0.059, 0.039, 0.027], "width": 14},
+  "shadow": {"alpha": 0.42, "color": [0.059, 0.039, 0.027], "diffuse": 24, "distance": 3, "angle": -90},
   "remove_trailing_pause_punctuation": true,
   "preserve_quotes_and_book_marks": true,
-  "split_at_natural_punctuation_only": true
+  "split_at_natural_punctuation_only": true,
+  "horizontal": {
+    "size": 6.5,
+    "color": [1, 1, 1],
+    "position_y": -0.8333333333333334,
+    "max_line_width": 0.82
+  },
+  "vertical": {
+    "size": 8.5,
+    "color": [1.0, 0.99, 0.97],
+    "position_y": -0.3645833333333333,
+    "max_line_width": 0.72
+  }
 }

@@ -1,17 +1,18 @@
-# azheng-book-studio（v2.0）
+# azheng-book-studio（v2.1）
 
 「阿正读人间」本地多媒体执行工坊。当前采用**“上游文案锁版（Gemini）+ 本地只读执行（ChatGPT/Codex）”**双脑单向流水线：
 
-- **上游负责（Gemini + 用户）：** 选书排期、原创口播定稿 `script.md`、以及统一交接合同 `creative_pack.json`（四平台标题、一句话简介、5 个清醒标签、封面副字与场景意图、≤12 字章节名及锚点句、核心合集归属、置顶导流评论）。Schema 见 [creative_pack 规范](references/creative-pack-schema-v1.md)。
-- **本地工坊负责（Codex/Python）：** 前置校验、豆包 3.0 连读配音与古琴混音、本地 Coli ASR 转录与词元级短句字幕、章节锚点对齐、16:9 分镜配图、带安全区的 3:4 与 4:3 双比例封面、`1920×1080` 剪映草稿及发布包总装。**执行阶段严禁私自改写上游文案。**
+- **上游负责（Gemini + 用户）：** 确认口播定稿 `script.md` 与 `creative_pack.json`，交接包含四平台文案、封面、合集、章锚点、置顶评论和竖屏的三行 `screen_copy`。[creative_pack 规范](references/creative-pack-schema-v1.md)
+- **本地工坊负责（Codex/Python）：** 入库校验、豆包 3.0 连读配音、古琴混音、Coli 转录校字、章节与字幕对齐、16:9 分镜配图、双比例封面、剪映草稿和发布包组装。成品采用用户确认的上游原文。
 
-## 核心改动（v2.0）
+## 生产规则
 
 1. **去除助眠标签、收拢核心合集：** `configs/publishing.json` 禁用 `#听书助眠`、`#睡前听书` 等低转化标签，固定校验 5 个清醒标签（必含 `#读书分享`、`#精读名著`、`#书名`）；合集收敛为 `文学人间`、`正史权谋`、`处世古籍`。
 2. **取消 0 秒口播报题与默认章标题朗读：** `configs/voice.json` 默认 `"speak_chapter_headings": false`，送配脚本自动跳过 `##` 章标题行，直接从正文第 1 句进入冲突/痛点，不再在报题或章标题后硬插 0.500 秒静音。`runtime-label` 仅用于封面与标题分钟档位。
 3. **前置入库及付费校验：** `check-creative` 检查标题、标签、合集、置顶评论和各章锚点，`voice` 在付费前重新检查当前文件和实际送配稿。
 4. **3:4 竖版封面避让左上角系统角标：** `references/cover-style-v3.md` 与 `configs/publishing.json` 将 3:4 文字区下移至 `y: 14%–54%`，避开抖音他人视角的 `置顶 / 未看 / X小时前` 标签。
-5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。横屏草稿的「阿正」竖印覆盖完整视频。
+5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。草稿的「阿正」竖印覆盖完整视频。
+6. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，100% 复用现有 16:9 分镜图和真实时间轴。画幅上下使用对称暖棕渐变，底边有 2 px 暖金线，下置 8.5 号暖白字幕。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
 
 ## 常用命令
 
@@ -28,6 +29,7 @@ PY scripts/studio.py asr PROJECT
 PY scripts/studio.py chapter-timeline PROJECT --input PROJECT/subtitles/reviewed_tokens.json
 PY scripts/studio.py storyboard PROJECT --input cues.json --style historical-realism
 PY scripts/studio.py draft PROJECT
+PY scripts/studio.py draft PROJECT --layout horizontal
 PY scripts/publishing.py PROJECT/publishing/package_v01.json --package --output PROJECT/publishing/发布包_v01.md
 ```
 

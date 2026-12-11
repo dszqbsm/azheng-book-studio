@@ -122,6 +122,8 @@ def generate_voice(project, source, paid_authorized, repair=False):
 def main():
  ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
  ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
+ ap.add_argument("--layout", choices=("horizontal","vertical"),
+                 help="Override the configured draft layout (vertical by default)")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
  ap.add_argument("--music", type=Path, help="Stereo background music for mix-voice")
  ap.add_argument("--output", type=Path, help="New delivery WAV for mix-voice")
@@ -130,6 +132,8 @@ def main():
   ap.error("--backend is only valid with image-backend")
  if args.repair and c != "voice":
   ap.error("--repair is only valid with voice")
+ if args.layout is not None and c != "draft":
+  ap.error("--layout is only valid with draft")
  if c=="init": result=init(p,args.title,args.minutes)
  elif c=="status": result=status(p)
  elif c=="runtime-label":
@@ -162,7 +166,7 @@ def main():
   save(p/"images/queue.json",result)
  elif c=="draft":
   from draft import export
-  result=export(p,chapter_timeline=args.input.resolve() if args.input else None)
+  result=export(p,chapter_timeline=args.input.resolve() if args.input else None,layout=args.layout)
  elif c=="doctor":
   import importlib.util
   result={n:bool(shutil.which(n)) for n in ["ffmpeg","ffprobe","coli"]};result.update({n:bool(importlib.util.find_spec(n)) for n in ["PIL","pyJianYingDraft","websockets"]})

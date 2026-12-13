@@ -120,7 +120,9 @@ def generate_voice(project, source, paid_authorized, repair=False):
 
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
+ ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","opening-plan","opening-video","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
+ ap.add_argument("--ambience",type=Path,help="Optional isolated effects WAV for opening-video")
+ ap.add_argument("--static-opening",action="store_true",help="Explicitly export a still-only draft this time")
  ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
  ap.add_argument("--layout", choices=("horizontal","vertical"),
                  help="Override the configured draft layout (vertical by default)")
@@ -128,6 +130,12 @@ def main():
  ap.add_argument("--music", type=Path, help="Stereo background music for mix-voice")
  ap.add_argument("--output", type=Path, help="New delivery WAV for mix-voice")
  args=ap.parse_args();p=args.project.resolve();c=args.command
+ if args.static_opening and c!="draft":
+  ap.error("--static-opening is only valid with draft")
+ if args.ambience and c!="opening-video":
+  ap.error("--ambience is only valid with opening-video")
+ if c in ("opening-plan","opening-video") and not args.input:
+  ap.error(c+" requires --input")
  if args.backend is not None and c != "image-backend":
   ap.error("--backend is only valid with image-backend")
  if args.repair and c != "voice":
@@ -157,7 +165,15 @@ def main():
    ap.error("mix-voice output must be in the project audio directory")
   result=render_mix(args.input,args.music,args.output)
  elif c=="storyboard": result=storyboard(p,args.input,args.style)
- elif c=="images": result=images(p)
+ elif c=="images":
+  from opening import next_step
+  result={**images(p),"next_step":next_step(p)}
+ elif c=="opening-plan":
+  from opening import prepare
+  result=prepare(p,args.input)
+ elif c=="opening-video":
+  from opening import register
+  result=register(p,args.input,args.ambience)
  elif c=="image-backend": result=image_backend(p,args.backend)
  elif c=="queue":
   b=read(p/"storyboard.json")
@@ -166,7 +182,7 @@ def main():
   save(p/"images/queue.json",result)
  elif c=="draft":
   from draft import export
-  result=export(p,chapter_timeline=args.input.resolve() if args.input else None,layout=args.layout)
+  result=export(p,chapter_timeline=args.input.resolve() if args.input else None,layout=args.layout,static_opening=args.static_opening)
  elif c=="doctor":
   import importlib.util
   result={n:bool(shutil.which(n)) for n in ["ffmpeg","ffprobe","coli"]};result.update({n:bool(importlib.util.find_spec(n)) for n in ["PIL","pyJianYingDraft","websockets"]})

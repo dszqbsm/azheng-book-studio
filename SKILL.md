@@ -1,6 +1,6 @@
 ---
 name: azheng-book-studio
-description: 阿正读人间多媒体执行工坊（v2.1），接收外部定稿与只读文案包，执行配音、转录、分镜配图、封面和发布包，复用 16:9 分镜生成默认 9:16 剪映草稿。
+description: 阿正读人间多媒体执行工坊（v2.1），接收外部定稿与只读文案包，执行配音、转录、分镜配图、动态开场、封面和发布包，复用 16:9 分镜生成默认 9:16 剪映草稿。
 ---
 
 # 阿正讲书工坊（v2.1 文案只读执行模式）
@@ -29,12 +29,16 @@ description: 阿正读人间多媒体执行工坊（v2.1），接收外部定稿
    - 用户确认最终音频无误后，执行 `asr` 调用本地 Coli（sensevoice）保存原始 JSON。
    - Agent 对照同版本 `script.md` 校字（不改文稿措辞），使用 `scripts/subtitles.py` 的 `caption_boundaries` 按句末、逗号、分号、冒号、顿号和破折号拆分短句，输出 `subtitles/captions.json`。
    - Agent 复核真实词元并保存证据，使用 `chapter-timeline PROJECT --input PROJECT/subtitles/reviewed_tokens.json` 定位 `anchor_sentence`。剪映和发布包共用生成的 `subtitles/chapter_timeline.json`，开场固定 `00:00`，其余从各章实际起读词元取时。详见 [对齐指南](modules/audio-alignment/GUIDE.md)。
-4. **分镜、配图与双比例封面**
+4. **分镜与配图**
    - `storyboard --input cues.json --style 画风` 按真实 cue 边界动态聚合；每镜必须带来可辨认的新画面信息，禁止跨镜复用同一成图；记录 `research/visual-bible.json`。
    - 实际生图前请用户选择 `codex` 或 `devpool`（已确认或续跑时直接复用），用 `image-backend PROJECT --backend codex|devpool` 登记。分镜默认 16:9 横图。见 [生图指南](modules/image-generation/GUIDE.md)。
+   - 成图回填后执行 `images PROJECT`，通过后默认进入动态开场。只要求配图或指定试图数量时遵从用户范围。
+5. **动态开场与双比例封面**
+   - Agent 阅读开场文稿和已校正的字幕，找到第一场完整动作结束、转入解说或下一场的位置。时长随语义和真实配音确定，通常十几秒或二十几秒。按[动态开场指南](modules/opening-video/GUIDE.md) 编写方案、补关键图，用 `opening-plan PROJECT --input PROJECT/opening/brief.json` 生成逐组参考图、逐秒提示词与 ZIP。
+   - Gemini 每次按 10 秒素材规划，按需分组，同一人物的连续表演尽量放在一次生成中。交付给用户分组生成，回传后 Agent 验片剪辑，附原混音和转回静帧的预览。以 `opening-video PROJECT --input 纯画面.mp4 [--ambience 独立环境声.wav]` 登记成片。待回传时可先完成封面。
    - **双比例封面（3:4 与 4:3）**：标题、副字与场景意图 100% 照搬 `creative_pack.json` 的 `cover` 字段，分钟档取 `studio.py runtime-label PROJECT` 实测值。**3:4 竖版必须严格执行顶部 14% 安全区**（文字框 `box_pct_xyxy: [4, 14, 96, 54]`），左上角 `0%–42% × 0%–14%` 绝对留白以避开抖音他人视角的 `置顶 / 未看 / X小时前` 角标。交付前与《淮阴侯列传》基准图缩至 156 px 宽并排复核。见 [封面规范](references/cover-style-v3.md) 与 [封面指南](modules/cover-design/GUIDE.md)。
-5. **剪映草稿与发布包总装**
-   - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，复用全部 16:9 分镜图。竖屏使用对称暖棕框架、2 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
+6. **剪映草稿与发布包总装**
+   - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。用户明确选择纯静帧时加 `--static-opening`。竖屏使用对称暖棕框架、2 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
    - 准备发布包 `PROJECT/publishing/package_v01.json`（可直接写 `"creative_pack": "creative_pack.json"` 自动继承只读文案），运行：
      `PY /技能绝对路径/scripts/publishing.py /项目绝对路径/publishing/package_v01.json --package --output /项目绝对路径/publishing/发布包_v01.md`
    - 一次性交付包含四平台标题、一句话简介、5 个清醒标签、真实时间戳章节、合集建议、置顶导流评论与两张封面的完整发布包。不自动上传或发布。见 [发布指南](modules/publishing/GUIDE.md)。
@@ -50,6 +54,8 @@ description: 阿正读人间多媒体执行工坊（v2.1），接收外部定稿
 - `audio --input 完整版配音.wav`：完整解码校验并登记最终音频。
 - `chapter-timeline --input reviewed_tokens.json` 依据复核词元生成剪映与发布共用的章节表。
 - `runtime-label [--seconds 秒数]`：按实测时长计算封面与标题分钟档位。
+- `opening-plan --input 方案.json` 校验语义切点对应的字幕，生成 Gemini 分组素材包。
+- `opening-video --input 纯画面.mp4 [--ambience 环境声.wav]` 验证并登记剪辑完成的动态开场。
 - `asr` / `storyboard` / `queue` / `image-backend` / `images` / `draft` / `status` / `doctor`：下游执行与校验。
 
 ## 字幕切分硬规则

@@ -1,6 +1,7 @@
 from pathlib import Path
 import uuid, shutil, math, json
 from core import read, images, status, record, digest, image_ratio_parts
+from opening import VIDEO, STAGES
 
 
 def caption_range(cue, fps):
@@ -24,7 +25,8 @@ def verify_legacy_subtitles(reference, cues, fps):
 
 
 def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None,
-           legacy_screen_copy=None,legacy_caption_reference=None,legacy_collection=None):
+           legacy_screen_copy=None,legacy_caption_reference=None,legacy_collection=None,
+           static_opening=False):
  p=Path(p).resolve()
  config_root=Path(__file__).resolve().parents[1]/"configs"
  defaults=read(config_root/"defaults.json")
@@ -78,8 +80,17 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
     with Image.open(p/shot["image"]) as image:
      if abs(image.width*9-image.height*16)>16:
       raise ValueError("Vertical drafts require existing 16:9 storyboard images")
- if any(not info["valid"] for stage, info in status(p)["artifacts"].items() if stage!="draft"):
+ artifacts=status(p)["artifacts"]
+ if any(not info["valid"] for stage, info in artifacts.items() if stage!="draft" and stage not in STAGES):
   raise ValueError("Stale upstream artifacts; regenerate affected stages")
+ book=read(p/"book.json")
+ opening=None
+ if not static_opening and (book.get("dynamic_opening") or STAGES.intersection(artifacts)):
+  if not artifacts.get("opening_plan",{}).get("valid"):
+   raise ValueError("Missing or stale dynamic opening; run opening-plan after images")
+  if not artifacts.get("opening_video",{}).get("valid"):
+   raise ValueError("Awaiting current opening-video; use --static-opening for an explicit still draft")
+  opening=read(p/VIDEO)
  a=read(p/"audio/final.json");name="book_"+uuid.uuid4().hex[:12]
  chapter_data=None
  if chapter_timeline is None and state_path.is_file():
@@ -96,7 +107,7 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   if approval is not None:
    validate_chapter_timeline(read(chapter_path),a,approval)
   chapter_data=load_chapters(p,chapter_path,a,fps)
- enabled=read(p/"book.json").get("subtitles",defaults.get("subtitles",True))
+ enabled=book.get("subtitles",defaults.get("subtitles",True))
  captions=None
  if enabled:
   from subtitles import clean_cues, validate_short_cues
@@ -131,9 +142,23 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  if vertical:
   scene_center=vertical["scene_top"]+vertical["scene_height"]/2
   scene_settings=d.ClipSettings(transform_y=1-2*scene_center/height)
+ opening_end=0
+ if opening:
+  opening_end=round(round(opening["end"]*fps)*1000000/fps)
+  if opening_end<=0:
+   raise ValueError("Opening shorter than one frame")
+  def opening_segment(asset,material_type,segment_type,**options):
+   material=material_type(copy(opening[asset]))
+   return segment_type(material,d.Timerange(0,opening_end),
+                       source_timerange=d.Timerange(0,material.duration),**options)
+  script.add_segment(opening_segment("video",d.VideoMaterial,d.VideoSegment,
+                                     volume=0,clip_settings=scene_settings),"Images")
+  video_end=opening_end
  for index,s in enumerate(b["shots"]):
-  start=round(round(s["start"]*fps)*1000000/fps)
+  start=max(opening_end,round(round(s["start"]*fps)*1000000/fps))
   shot_end=round((math.ceil(s["end"]*fps) if index==len(b["shots"])-1 else round(s["end"]*fps))*1000000/fps)
+  if opening and shot_end<=opening_end:
+   continue
   video_end=shot_end
   duration=shot_end-start
   seg=d.VideoSegment(d.VideoMaterial(copy(s["image"])),d.Timerange(start,duration),volume=0,clip_settings=scene_settings)
@@ -146,6 +171,9 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   add_vertical_frame(d,script,materials,vertical,screen_copy,video_end,collection=collection)
  script.append_track(d.TrackSpec(d.TrackType.audio,"Narration"))
  mat=d.AudioMaterial(copy(a["file"]));script.add_segment(d.AudioSegment(mat,d.Timerange(0,mat.duration)),"Narration")
+ if opening and opening.get("ambience"):
+  script.append_track(d.TrackSpec(d.TrackType.audio,"Opening ambience"))
+  script.add_segment(opening_segment("ambience",d.AudioMaterial,d.AudioSegment),"Opening ambience")
  if captions:
   config=read(config_root/"subtitles.json")
   style=config[layout]
@@ -185,6 +213,9 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  add_brand_overlay(d,script,seal_asset,materials,width,height,video_end,bool(chapter_data),**seal_position)
  script.save()
  inputs={"storyboard.json":digest(p/"storyboard.json"),"audio/final.json":digest(p/"audio/final.json"),**{s["image"]:digest(p/s["image"]) for s in b["shots"]}}
+ if opening:
+  inputs.update(artifacts["opening_video"]["inputs"])
+  inputs[VIDEO]=artifacts["opening_video"]["sha256"]
  if captions:
   inputs["subtitles/captions.json"]=digest(caption_path)
  if chapter_data:

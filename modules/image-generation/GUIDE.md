@@ -1,4 +1,6 @@
-用 `queue` 输出任务清单。成图回填分镜后用 `images` 检查。
+用 `queue` 输出任务清单。成图回填分镜后用 `images` 检查。全片通过后按[动态开场指南](../opening-video/GUIDE.md)读文稿、找出首场戏的结束位置，准备 Gemini 分组素材。补充的开场参考帧另存，保留原分镜图。
+
+回填后用 `core.images(project)` 核验，确认当前分镜仍对应同一版定稿、最终混音和对齐字幕。更新 `project_state.json` 中的分镜登记时调用 `core.record(project, "storyboard", project / "storyboard.json", inputs)`，沿用核实过的上游输入哈希。若上游已变更，先修复对齐与分镜，不能只刷新哈希。再运行 `studio.py images PROJECT` 查看下一步。
 
 ## 生图方式
 

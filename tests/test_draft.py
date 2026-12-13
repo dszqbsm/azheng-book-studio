@@ -66,7 +66,7 @@ class DraftLayoutTests(unittest.TestCase):
         fake.TrackType = types.SimpleNamespace(video="video", audio="audio", text="text")
         fake.TrackSpec = lambda track_type, name: name
         fake.Timerange = _FakeTimerange
-        fake.VideoMaterial = lambda path: types.SimpleNamespace(path=path)
+        fake.VideoMaterial = lambda path: types.SimpleNamespace(path=path, duration=4_000_000)
         fake.AudioMaterial = lambda path: types.SimpleNamespace(path=path, duration=10_000_000)
         fake.VideoSegment = _FakeSegment
         fake.AudioSegment = _FakeSegment
@@ -96,6 +96,10 @@ class DraftLayoutTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         p = self.project = Path(temp.name) / "ep"
         init(p, "茶馆", 20)
+        # Existing layout fixtures represent pre-opening projects.
+        book = json.loads((p / "book.json").read_text(encoding="utf-8"))
+        book.pop("dynamic_opening", None)
+        save(p / "book.json", book)
         (p / "script.md").write_text("老掌柜打开茶馆的门。\n店里的桌椅还在原处。", encoding="utf-8")
         record(p, "script", p / "script.md", {})
         (p / "audio/mock.wav").write_bytes(b"MOCK")
@@ -173,6 +177,46 @@ class DraftLayoutTests(unittest.TestCase):
         self.assertFalse(any((self.project / "draft").iterdir()))
         export(self.project, layout="horizontal")
         self.assertEqual(self.captured["script"].canvas, (1920, 1080, 30))
+
+    def test_dynamic_opening_trims_only_covered_picture_time(self):
+        from opening import prepare, register
+        import wave
+        p = self.project
+        self.write_creative_pack(SCREEN_COPY)
+        spec = p / "spec.json"
+        save(spec, dict(end_cue=1, reason="开门后转入解说", clips=[
+            dict(frames=["images/s0001.png"], beats=["掌柜推门"] * 10),
+        ]))
+        captions = p / "subtitles/captions.json"
+        for end in (4.0, 5.0, 5.34):
+            save(captions, {**self.hashes, "cues": [
+                dict(start=0, end=end, text="老掌柜打开茶馆的门"),
+                dict(start=end, end=10, text="店里的桌椅还在原处"),
+            ]})
+            prepare(p, spec)
+            (p / "edit.mp4").write_bytes(b"video")
+            with wave.open(str(p / "sfx.wav"), "wb") as w:
+                w.setparams((1, 2, 8000, 0, "NONE", "none"))
+                w.writeframes(bytes(round(end * 16000)))
+            with patch("opening._validate_video"):
+                register(p, p / "edit.mp4", p / "sfx.wav")
+            export(p, layout="vertical" if end == 5.34 else "horizontal")
+            tracks = self.captured["script"].tracks
+            story = tracks["Images"]
+            self.assertEqual(len(story), 3 if end < 5 else 2)
+            self.assertTrue(story[0].material.path.endswith(".mp4"))
+            self.assertEqual(story[0].settings["volume"], 0)
+            self.assertEqual(story[0].keyframes, [])
+            self.assertEqual(story[0].timerange.duration, tracks["Subtitles"][1].timerange.start)
+            self.assertEqual(story[0].timerange.duration, tracks["Opening ambience"][0].timerange.duration)
+            self.assertEqual(len(tracks["Narration"]), 1)
+            for prev, curr in zip(story, story[1:]):
+                self.assertEqual(prev.timerange.start + prev.timerange.duration, curr.timerange.start)
+                self.assertEqual(len(curr.keyframes), 2)
+            self.assertEqual(story[-1].timerange.start + story[-1].timerange.duration, 10_000_000)
+        export(p, layout="horizontal", static_opening=True)
+        self.assertNotIn("Opening ambience", self.captured["script"].tracks)
+        self.assertTrue(self.captured["script"].tracks["Images"][0].material.path.endswith(".png"))
 
     def test_legacy_test_copy_reuses_chapter_timeline_and_cannot_override_a_pack(self):
         path = self.project / "subtitles/chapter_timeline.json"

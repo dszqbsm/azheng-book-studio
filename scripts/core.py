@@ -22,7 +22,7 @@ def init(p,title,minutes=27):
  if p.exists(): raise ValueError("Project already exists")
  if not 20<=minutes<=30: raise ValueError("Target duration must be 20–30 minutes")
  for d in ["chapters","audio","subtitles","images","cover","draft","research","benchmarks"]: (p/d).mkdir(parents=True,exist_ok=True)
- save(p/"book.json",dict(title=title,author="",publisher="",edition="",isbn="",product_url="",recommendation="",topic="",minutes=minutes,mode="A",image_aspect_ratio=DEFAULT_IMAGE_ASPECT_RATIO))
+ save(p/"book.json",dict(title=title,author="",publisher="",edition="",isbn="",product_url="",recommendation="",topic="",minutes=minutes,mode="A",image_aspect_ratio=DEFAULT_IMAGE_ASPECT_RATIO,dynamic_opening=True))
  save(p/"project_state.json",dict(schema=1,artifacts={}))
  for name in ["outline.md","script.md"]: (p/name).write_text("",encoding="utf-8")
  return str(p)

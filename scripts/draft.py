@@ -202,7 +202,8 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   chapter_position={}
   if vertical:
    bar_height=vertical["chapter_bar_height"]
-   chapter_position={"y_offset":vertical["scene_top"]-bar_height,"bar_height":bar_height}
+   chapter_position={"y_offset":vertical["scene_top"]-bar_height,"bar_height":bar_height,
+                     "short_titles":book.get("vertical_chapter_labels")}
   add_chapter_bar(d,script,materials,width,height,fps,*chapter_data,**chapter_position)
  from brand_overlay import add_brand_overlay
  seal_asset=config_root.parent/"assets/azheng-seal.png"
@@ -220,6 +221,8 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   inputs["subtitles/captions.json"]=digest(caption_path)
  if chapter_data:
   inputs[str(chapter_path.relative_to(p))]=digest(chapter_path)
+  if vertical:
+   inputs["book.json"]=digest(p/"book.json")
  if approval is not None:
   inputs["creative_pack.json"]=approval["creative_pack_sha256"]
  record(p,"draft",root/name/"draft_content.json",inputs)

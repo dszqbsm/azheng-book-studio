@@ -71,7 +71,10 @@ def add_vertical_frame(d, script, materials, preset, screen_copy, duration, *, c
     frame.alpha_composite(badge, ((width - badge.width) // 2, badge_style['center_y'] - badge.height // 2))
     frame.paste((0, 0, 0, 0), (0, start, width, end))
     line = preset['divider']
-    frame.paste(ImageColor.getrgb(line['color']), (0, end, width, end + line['height']))
+    color = ImageColor.getrgb(line['color'])
+    bar_top = start - preset['chapter_bar_height']
+    frame.paste(color, (0, bar_top - line['height'], width, bar_top))
+    frame.paste(color, (0, end, width, end + line['height']))
 
     path = materials / 'vertical-frame.png'
     frame.save(path)

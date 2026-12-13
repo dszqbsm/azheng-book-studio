@@ -33,7 +33,8 @@ def chapter_bar_height(height):
     return max(28, round(height * .075))
 
 
-def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *, y_offset=0, bar_height=None):
+def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *,
+                    y_offset=0, bar_height=None, short_titles=None):
     from PIL import Image, ImageDraw, ImageFont
 
     def micros(frame):
@@ -48,6 +49,15 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *, 
     bottom = y_offset + bar_height - 1
     font_path = Path("C:/Windows/Fonts/msyhbd.ttc")
     font = ImageFont.truetype(str(font_path), max(12, round(bar_height * .43)))
+    layouts = None
+    if not default_height and height > width:
+        from vertical_chapters import draw_label, fit_label
+        if short_titles is None:
+            short_titles = {}
+        if not isinstance(short_titles, dict):
+            raise ValueError("book.json vertical_chapter_labels must map titles to short labels")
+        layouts = [fit_label(title, right - left, font, short_titles.get(title))
+                   for (_, title), left, right in zip(chapters, edges, edges[1:])]
     script.append_track(d.TrackSpec(d.TrackType.video, "Chapter bar"))
     script.append_track(d.TrackSpec(d.TrackType.video, "Chapter progress"))
     for active, start in enumerate(frames[:-1]):
@@ -65,6 +75,9 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *, 
                 draw.line((left, y_offset, left, bottom), fill=(255, 255, 255, 105))
             label = title
             ink = (255, 226, 153) if selected else (244, 242, 237)
+            if layouts is not None:
+                draw_label(draw, layouts[index], left, right, y_offset, ink)
+                continue
             while label and font.getlength(label) > right - left - 12:
                 label = label[:-2] + "…" if len(label) > 2 else ""
             if label:
@@ -78,7 +91,9 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *, 
 
     cursor = Image.new("RGBA", (width, height))
     center = width // 2
-    radius = max(2, round(height * .005))
+    # Keep the original horizontal travel while reserving space above the dot for text.
+    inset = max(2, round(height * .005))
+    radius = 4 if layouts is not None else inset
     cursor_bottom = min(height - 1, bottom + default_height)
     ImageDraw.Draw(cursor).ellipse((center - radius, cursor_bottom - 2 * radius, center + radius, cursor_bottom),
                                   fill=(255, 211, 96))
@@ -86,7 +101,7 @@ def add_chapter_bar(d, script, materials, width, height, fps, chapters, end, *, 
     cursor.save(cursor_path)
     duration = micros(end)
     segment = d.VideoSegment(d.VideoMaterial(str(cursor_path)), d.Timerange(0, duration), volume=0)
-    inset = 2 * radius / width
-    segment.add_keyframe(d.KeyframeProperty.position_x, 0, -1 + inset)
-    segment.add_keyframe(d.KeyframeProperty.position_x, micros(end - 1), 1 - inset)
+    travel = 1 - 2 * inset / width
+    segment.add_keyframe(d.KeyframeProperty.position_x, 0, -travel)
+    segment.add_keyframe(d.KeyframeProperty.position_x, micros(end - 1), travel)
     script.add_segment(segment, "Chapter progress")

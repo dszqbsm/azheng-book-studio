@@ -6,13 +6,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image, ImageChops, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from chapter_timeline import build_chapter_timeline
 from core import digest, init, record, save
 from draft import export
+from vertical_chapters import fit_label
 
 SCREEN_COPY = {
     "top_line1": "《茶馆》里王利发的一辈子",
@@ -168,6 +169,61 @@ class DraftLayoutTests(unittest.TestCase):
         second_id = json.loads((second / "draft_content.json").read_text(encoding="utf-8"))["id"]
         self.assertNotEqual(first_id, second_id)
 
+    def test_vertical_chapter_text_fits_before_shortening(self):
+        font = ImageFont.truetype("C:/Windows/Fonts/msyhbd.ttc", 24)
+        title = "结语：清濯缨浊濯足"
+        for text, width, short, expected in (
+            ("开场", 52, None, ("开场",)),
+            ("开场", 20, None, ("开", "场")),
+            ("筒子楼里的婚姻账单", 154, None, ("筒子楼里的", "婚姻账单")),
+            ("三面镜子与职场规则", 156, None, ("三面镜子", "与职场规则")),
+            (title, 240, "结语", (title,)),
+            ("结语：得与失", 73, None, ("结语：", "得与失")),
+            (title, 73, None, ("清濯缨", "浊濯足")),
+            ("第十二章：得与失", 45, None, ("得", "与失")),
+            ("这场选择留给全家的代价", 73, "全家的代价", ("全家的", "代价")),
+        ):
+            with self.subTest(title=text, width=width):
+                lines, face = fit_label(text, width, font, short)
+                self.assertEqual(lines, expected)
+                self.assertTrue(all(face.getlength(line) <= width - 6 for line in lines))
+        with self.assertWarnsRegex(UserWarning, "vertical_chapter_labels"):
+            lines, face = fit_label("格外漫长又无法直接省掉前缀的章节标题", 73, font)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[-1].endswith("…"))
+        self.assertTrue(all(face.getlength(line) <= 67 for line in lines))
+
+    def test_short_labels_are_vertical_only_and_keep_the_original_timeline(self):
+        self.write_creative_pack(SCREEN_COPY)
+        p = self.project
+        source = p / "creative_pack.json"
+        pack = json.loads(source.read_text(encoding="utf-8"))
+        title = "留在店里的最后一位老掌柜"
+        pack["chapters"][1]["display_title"] = title
+        save(source, pack)
+        evidence = p / "subtitles/reviewed_tokens.json"
+        tokens = json.loads(evidence.read_text(encoding="utf-8"))
+        tokens["tokens"][1]["time"] = 9.33
+        save(evidence, tokens)
+        build_chapter_timeline(p, evidence)
+        timeline = p / "subtitles/chapter_timeline.json"
+        before = digest(source), digest(timeline)
+        book = json.loads((p / "book.json").read_text(encoding="utf-8"))
+        save(p / "book.json", {**book, "vertical_chapter_labels": {title: "最后的掌柜"}})
+        from vertical_chapters import draw_label
+        with patch("vertical_chapters.draw_label", wraps=draw_label) as draw:
+            for layout in ("vertical", "horizontal"):
+                draw.reset_mock()
+                export(p, layout=layout)
+                if layout == "vertical":
+                    self.assertEqual([call.args[1][0] for call in draw.call_args_list],
+                                     [("开场",), ("最后的", "掌柜")] * 2)
+                else:
+                    draw.assert_not_called()
+                track = self.captured["script"].tracks["Chapter bar"]
+                self.assertEqual(track[1].timerange.start, round(280 * 1_000_000 / 30))
+        self.assertEqual((digest(source), digest(timeline)), before)
+
     def test_vertical_requires_screen_copy_before_generating_a_draft(self):
         with self.assertRaisesRegex(ValueError, "screen_copy"):
             export(self.project)
@@ -289,10 +345,12 @@ class DraftLayoutTests(unittest.TestCase):
             self.assertEqual(alpha.crop((0, 1228, 1080, 1920)).getextrema(), (255, 255))
             for row in (239, 1570, 1919):
                 self.assertTrue(all(low == high for low, high in image.crop((0, row, 1080, row + 1)).getextrema()))
-            self.assertEqual(image.getpixel((0, 560)), image.getpixel((0, 1287)))
-            self.assertEqual(image.getpixel((0, 1228)), (167, 133, 84, 255))
-            self.assertEqual(image.getpixel((1079, 1229)), (167, 133, 84, 255))
-            self.assertNotEqual(image.getpixel((0, 1230)), (167, 133, 84, 255))
+            self.assertEqual(image.getpixel((0, 559)), image.getpixel((0, 1288)))
+            gold = (167, 133, 84, 255)
+            for top in (560, 1228):
+                self.assertEqual(image.crop((0, top, 1080, top + 4)).getcolors(), [(1080 * 4, gold)])
+            for row in (559, 564, 619, 1232):
+                self.assertNotEqual(image.getpixel((0, row)), gold)
             self.assertEqual(image.getpixel((0, 1919)), (9, 6, 5, 255))
             preset = json.loads((ROOT / "configs/defaults.json").read_text(encoding="utf-8"))["vertical"]
             gradient = warm_background(1080, 1920, 620, 1228, preset["background"])

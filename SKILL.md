@@ -38,7 +38,8 @@ description: 阿正读人间多媒体执行工坊（v2.1），接收外部定稿
    - Gemini 每次按 10 秒素材规划，按需分组，同一人物的连续表演尽量放在一次生成中。交付给用户分组生成，回传后 Agent 验片剪辑，附原混音和转回静帧的预览。以 `opening-video PROJECT --input 纯画面.mp4 [--ambience 独立环境声.wav]` 登记成片。待回传时可先完成封面。
    - **双比例封面（3:4 与 4:3）**：标题、副字与场景意图 100% 照搬 `creative_pack.json` 的 `cover` 字段，分钟档取 `studio.py runtime-label PROJECT` 实测值。**3:4 竖版必须严格执行顶部 14% 安全区**（文字框 `box_pct_xyxy: [4, 14, 96, 54]`），左上角 `0%–42% × 0%–14%` 绝对留白以避开抖音他人视角的 `置顶 / 未看 / X小时前` 角标。交付前与《淮阴侯列传》基准图缩至 156 px 宽并排复核。见 [封面规范](references/cover-style-v3.md) 与 [封面指南](modules/cover-design/GUIDE.md)。
 6. **剪映草稿与发布包总装**
-   - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。用户明确选择纯静帧时加 `--static-opening`。竖屏使用对称暖棕框架、2 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
+   - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。用户明确选择纯静帧时加 `--static-opening`。竖屏使用对称暖棕框架、紧贴章节条上沿与视频下沿的两条 4 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
+   - 竖屏章节条按各章实际宽度排一至两行。需要第三行时优先省去「结语：」等前缀。仍然放不下时，Agent 在本期 `book.json` 的 `vertical_chapter_labels` 中补充短名并重新导出，核验最窄章和末章。保留原章名、时间轴和发布文案。
    - 准备发布包 `PROJECT/publishing/package_v01.json`（可直接写 `"creative_pack": "creative_pack.json"` 自动继承只读文案），运行：
      `PY /技能绝对路径/scripts/publishing.py /项目绝对路径/publishing/package_v01.json --package --output /项目绝对路径/publishing/发布包_v01.md`
    - 一次性交付包含四平台标题、一句话简介、5 个清醒标签、真实时间戳章节、合集建议、置顶导流评论与两张封面的完整发布包。不自动上传或发布。见 [发布指南](modules/publishing/GUIDE.md)。

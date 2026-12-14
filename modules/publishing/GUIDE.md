@@ -27,6 +27,8 @@
 
 ## 发布包组装与校验
 
+正式交付用 [制作手册](../production/GUIDE.md) 的 `publish-kit` 一次输出离线 HTML、TXT、Markdown、两张原封面和 ZIP。单独预览 Markdown 仍可用下方命令。成片导出后可做 video-qc。用户提供真实发布数据后，用 performance 分平台、同周期复盘，保留封面与开场版本。
+
 1. 准备 `PROJECT/publishing/package_v01.json`。使用本期规范路径和两张实测封面，参考下方结构。标题、简介、标签、合集、封面文案和置顶评论由程序读取，包内与上游不一致的字段会报错。
 
 ```json
@@ -54,6 +56,6 @@
    - 章节名和锚点原样匹配上游，时间严格递增，时间表绑定最终音频、文稿和交接包的哈希；
    - 置顶评论合规性；
    - 3:4（1080×1440）与 4:3（1440×1080）两张封面实际像素尺寸。
-4. 一次性交付 `发布包_v01.md` 与两张封面。平台发布由用户完成。
+4. 运行 `PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`，交付核验后的目录与 ZIP。平台发布由用户完成。
 
 已交付的旧期次保留原有 JSON、Markdown 和成图。按新版重做时由上游确认新交接包与旧作导流，另存新版本。

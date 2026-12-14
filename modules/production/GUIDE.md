@@ -1,0 +1,113 @@
+# 从定稿到复盘 · 制作手册 v2.2
+
+收到“继续”时，先读本期 STORY_PROJECT.json（如有），运行 `PY scripts/studio.py dashboard PROJECT`，再按本次授权范围处理第一项未完成的工作。已完成的旧期保留交付版，试验和重剪使用副本。只要试片、封面或单环节核验时，到指定范围为止。
+
+`PY` 指已配置的媒体 Python，`PROJECT` 指仓库外的一期项目。以下省略命令前缀 `PY scripts/studio.py`。命令行中的文件路径从当前工作目录解析，实际运行时推荐绝对路径。报告默认输出 JSON，可用 `--output 新文件.json` 保存。安装草稿与发布打包的输出是新目录。
+
+## 1. 入库与声音
+
+1. 先按 [交接规范](../../references/creative-pack-schema-v1.md) 完成 `script` 和 `check-creative`。定稿、标题、章名、置顶评论、封面副字和屏幕文案保持上游原文。用户要求保留长稿时保留全文，目标分钟数只用于估算。
+2. `voice-plan PROJECT [--input 本地语速样本.json]` 检查竖版屏幕文案，横版加 `--layout horizontal`。读音清单取自 `narration_notes.pronunciation_hints`，另核对人名、地名、多音字、古字和数字。字幕落盘后再跑一次，根据 listen 区间抽听。纠音在送配副本中按已确认方式处理。付费补录需在授权内。
+3. 样本文件是数组，每项含 voice_id、speed、hanzi、seconds。只选同音色同语速的实测值，按每分钟汉字数的中位数估计，无匹配值暂用 300。已核对的完整送配元数据可在 STORY_PROJECT.json 的 voice_metadata 指向，生成 actual_sample 后确认无补录、截短或加速再加入本地样本。封面档位始终用 `runtime-label` 实测。
+4. 送配范围和费用确认后才能执行 [付费配音](../voice/GUIDE.md)。音色、速度、纯旁白母带与古琴基准混音沿用原配置。试音、验收、续跑和重绘均不触发重复付费。
+
+### 配乐和局部声音
+
+`direction PROJECT` 列出六类题材的音乐方向。先听人声，再选有来源记录的本地音乐。可在本地素材目录按题材维护文件路径、情绪、可用区间、授权依据与适用范围。没有合适素材时保留原声方案。不要联网搜录、购买或自动换曲。
+
+需要局部变化时给 `mix-voice PROJECT --input 旁白.wav --music 古琴.wav --output PROJECT/audio/混音_v02.wav` 加 `--score PROJECT/audio/score.json`。示例中的素材仅说明字段，使用前换成本期已核实的素材和授权记录。
+
+```json
+{"cues":[
+  {"kind":"duck","start":3,"end":9,"fade":0.5,"gain_db":-18},
+  {"kind":"music","file":"strings.wav","rights":"本地授权记录编号","start":3,"end":9,"fade":0.5,"offset":2,"gain_db":-34},
+  {"kind":"effect","file":"rain.wav","rights":"自录素材编号","start":7,"end":9,"fade":0.2,"gain_db":-32}
+]}
+```
+
+时间单位为秒，文件相对 score.json。duck 只衰减底乐，−96 dB 在稳定段静音。music 与 effect 从指定 offset 取材并淡入淡出，衰减范围 −96 至 −12 dB。转场时与 duck 两端对齐。环境声只落在有叙事作用的动作上，避免与开场独立声轨重复。检查峰值、实际听感和母带等长后，登记最终混音，用户试听通过再转录。
+
+## 2. 对齐、手机阅读与章节
+
+- `asr PROJECT` 保留原始 Coli JSON 和带音频、文稿哈希的 `raw_*_evidence.json`。对齐要求 chunks 内有等长 tokens、timestamps 数组，时间为相对秒，可用 offset 加回全片偏移。重叠分块用 central_start 至 central_end 的半开区间取舍。只有整句时间时先补取真实词元。
+- `caption-align PROJECT --input 证据.json --output 初对.json` 对照送配正文输出 candidates、differences 和 unresolved。按 [分句规则](../audio-alignment/GUIDE.md) 复查差异和可疑断点，区分识别错误与实际漏读。严禁按字数插值。第 1 卡从 0 秒显示，末卡止于原配音末尾。
+- `caption-register PROJECT --input PROJECT/subtitles/复核_v01.json` 只在复核完成后使用。复核表中的 evidence 相对项目根，asr_sha256 从初对结果取得。fixes 的键是从 1 起的字幕序号，chunk 和 token_index 从 0 起。命令从真实词元重新取时，缺少切点时停止。首次落盘与后续调整均使用版本化 SRT，旧 captions.json 进入 .history。
+
+```json
+{"evidence":"subtitles/raw_本期_evidence.json","asr_sha256":"初对报告中的摘要","reviewed":true,
+ "fixes":{"12":{"chunk":0,"token_index":73,"reason":"已听辨同音人名，按定稿显示"}}}
+```
+
+- `caption-audit PROJECT --input 证据.json --output 手机审读.json` 标记超过 20 字、短于 0.6 秒、高于每秒 7.5 字或预计占屏宽超过 72% 的卡片。宽度按 1080 像素竖屏估算，最终以实际字号和手机预览为准。无输入时只检查阅读风险。保护人名、数字和成对引用，候选拆分需同时满足语义和词元证据。仅有闪现或语速快时先核听，禁止随意拉长或合并必切卡。
+- 逐条选定建议后才运行 `caption-apply PROJECT --input 已选.json`。已选表形如 `{"evidence":"subtitles/raw_本期_evidence.json","cues_sha256":"审读报告中的值","evidence_sha256":"审读报告中的值","accept":[12]}`。程序复算切点，拒绝过期建议，保持文字及首尾时间。复跑审读，更新受影响的下游版本。
+- `chapter-timeline PROJECT --input PROJECT/subtitles/reviewed_tokens.json` 使用核实过的章锚点词元。章节、剪映和发布包共用一份时间表。章节证据与逐卡复核表分开。
+
+## 3. 先定画面，再切镜头
+
+Agent 读全稿，为本书选一个核心情绪、一组主色、一种主光和一到两个反复出现的意象。把开场、高潮、片尾各写成一个能拍出来的动作。结合已选画风写进项目根目录的 direction.json，先运行 `direction PROJECT` 查看。以下是可选字段的示例，镜号依本期实际分镜填写。
+
+```json
+{
+  "theme":"burgundy",
+  "art":{"emotion":"体面下的压迫","palette":"暗红与冷青","light":"窗外阴天侧光",
+         "motifs":["药碗","雨窗"],"opening":"瓷匙停在碗边","ending":"天亮后雨水流过空椅"},
+  "shots":{"s0007":{"motion":"hold"},"s0008":{"focus":"left"},"s0011":{"travel":"right"}}
+}
+```
+
+- 框架提供 warm 暖棕、burgundy 暗红、earth 赭土、jade 墨绿、indigo 靛蓝。默认暖棕。保留字号、金线、栏目徽章和章条布局。对照 [封面美术规范](../../references/cover-style-v4.md) 统一情绪，封面独立构图。
+- 在 research/visual-bible.json 建立角色和场景记录。roles 数组每项用 id、name、appearance、reference_shot，补充年龄阶段、脸型、发型、衣饰及正侧背面辨识点。少年与成年分开建卡。用 continuity_notes 记录空间轴线、服装变化、道具左右手、天气和光源。首次出现先出参考镜，后续按镜号引用。
+- 把正式 captions.json 复制为本期的分镜输入，保留两个哈希、每句原文和真实时段。**每个镜头最后一条 cue** 增加下列信息。全表出现任一 cut_after 后，按显式切点和末句分镜。没有指定切点时按旧时长规则生成草案，须再复核。
+
+```json
+{"cut_after":true,"type":"conflict","scene":"周公馆客厅","shot_size":"双人中景",
+ "event":"父亲放下茶杯，儿子收回看向母亲的目光","role_ids":["Z","P"],
+ "planned_reference_shots":["s0003"],"focus":"right"}
+```
+
+- `storyboard PROJECT --input PROJECT/subtitles/分镜输入.json --style 本期画风` 后再跑 `direction PROJECT`。按可见动作、反应、关系变化或物件落切点。连续四镜同景别、单镜达到 12 秒和缺少事件会提示复核。允许有意义的长镜头。已出图的项目先留好原版，换一张图用 image-bind，避免重新建表清空绑定。
+- 静帧运镜根据景别、动作、时长、运动方向和前镜决定。可按镜指定 slow_push_in、slow_pull_out、quiet_push、pan_left、pan_right、focus_left、focus_right、hold、ending。明确的 motion 优先。短镜与情绪停顿宜静止，反应镜头可轻推，远景可横移。片尾回扣开场意象，尾镜默认缓退，最后最多 1.2 秒停住并轻微淡暗。极短尾镜静止，保留原旁白和章节时长。
+
+## 4. 试片、验图、暂停与重绘
+
+1. 按 [生图指南](../image-generation/GUIDE.md) 记录本期生图方式。先跑 `image-audit PROJECT` 查同事件，再跑 `queue PROJECT`。以 images/worklist.json 的 jobs 为准。首批默认选 6 镜，优先参考造型、复杂动作、多人、近景、空镜和冲突。先满足参考图依赖，实际可生成数可能小于 6。用户指定的试片数量和范围优先。通过试片后继续本次已授权的余量。
+2. 每个任务同时读 prompt、art、roles、references 和 reason。复杂动作先核清每个人的左右手、持物、视线、重心和遮挡。指明角色自身左右，区分画面左右。可用反应镜头或动作完成后的瞬间保留剧情，避免无意义的手指纠缠。
+3. 新图用独立文件名保存。运行 `image-bind PROJECT --input 绑定.json`，例如 `{"files":{"s0001":"images/s0001_v02.png"}}`。检查比例、路径、哈希与重复，换图后重新审查。旧图留档，待审图不会再次排队。
+4. 用 `image-audit PROJECT` 获取当前摘要。**逐镜看原图和局部**，再与前后镜及同事件并排复核。用 `image-audit PROJECT --input 复核.json` 写入下列判断。五项分别核手、身体、互动、连续性和可见事件。确实不可见的项目填 not_visible，事件必须 pass。不能用技术校验代替目视判断。
+
+```json
+{"reviews":{
+ "s0001":{"state":"approved","sha256":"当前文件摘要",
+          "checks":{"hands":"pass","body":"pass","interaction":"not_visible","continuity":"pass","event":"pass"}},
+ "s0002":{"state":"redo","sha256":"当前文件摘要","reason":"右边人物出现第三条腿，重画坐姿并核对鞋底着地"}
+}}
+```
+
+5. 额度耗尽时先核实已返回的图、保存当前判断，再提交 `{"paused":true}`。可同时给出 reviews。恢复时提交 `{"paused":false}`，重读 jobs。已通过的图不重复请求，待重画项保留原因。参考图换版后复看受影响角色的后续镜头。旧项目中已登记为 accepted 且摘要一致的采用图继续有效。
+6. 重复文件和摘要变化会阻止验收。similar_image 是差值哈希和亮度近似，similar_event 是动作描述相似。二者只提示复核，不自动删图。最终跑 `images PROJECT`，新流程全镜通过后再进入开场。
+
+## 5. 开场、正文动态镜头与封面
+
+- 前三秒让观众看见故事中的异常动作。保留第一场完整戏，用真实字幕末句定切点，按 [开场指南](../opening-video/GUIDE.md) 执行 opening-plan。回传后运行 `opening-review PROJECT --input PROJECT/opening/回传.json --output 验片.json`。按组顺序填写 clips 数组，每项如 `{"group":1,"file":"raw/01.mp4","in":0.4,"out":8.8,"notes":"落杯后切反应"}`，路径相对回传表，in 和 out 可省略。
+- 核对素材摘要、分辨率、音轨、可用区间和目标时长。报告中的倍速只作剪辑参考。逐组看完，检查手、表演方向、服装、切点、重复动作和原声。用原混音预览并听完接回静帧后的第一句，再用 opening-video 登记纯画面和可选独立环境声。
+- 仅在本期需要且有可用素材时，对高潮或尾镜加动态画面。在 direction.json 添加 `"inserts":{"s0123":"opening/inserts/s0123.mp4"}`。查看 direction 报告的 insert_seconds，按剩余帧长剪成 16:9 无声 MP4。主轨原位替换，保留原图绑定，不叠加静帧运镜或第二份配音。额外生成费用另按授权处理。
+- 双比例封面按 [封面指南](../cover-design/GUIDE.md) 独立出图。核对满幅张力、文字遮挡、156 像素缩略图、角标和分钟档。保存本期提示词、版本、采用文件摘要和复核结论。
+
+## 6. 总装、发布与复盘
+
+| 操作 | 交付前检查 |
+| --- | --- |
+| `draft PROJECT` | 默认 9:16。帧边界一致，动态开场后接回正确镜头。仅用户明确要求纯静帧开场时用 --static-opening。 |
+| `draft-audit PROJECT [--input 草稿目录]` | 按 [剪辑指南](../video-editing/GUIDE.md) 核对素材、轨道连续性、开场回接、章条、字幕与唯一旁白。 |
+| `install-draft PROJECT --output 剪映草稿库下的新目录` | 只复制到新目录，生成独立 ID、修正素材路径并重验。不覆盖旧草稿、不改库索引。文件核验与剪映内可见性和实际播放分开报告。 |
+| `video-qc PROJECT --input 实际导出.mp4 --output 成片核验.json` | 有实际整片导出文件时执行。全片解码，检查长度、音画起点、音轨、真峰值、黑帧、长静止和静音。对照记录抽看片头、章节切换、尾镜和可疑区间。叙事停顿须人工判断。没有成片时标注未验。 |
+| `publish-kit PROJECT --input PROJECT/publishing/package_v02.json --output 新目录` | 先按 [发布指南](../publishing/GUIDE.md) 校验封面及文案。输出离线 HTML、TXT、Markdown、两张原封面和同名 ZIP。校验压缩包，保留发布包来源、封面与 ZIP 摘要，不上传。 |
+| `performance PROJECT [--input 一条观测.json]` | 只记录用户提供的本地观测。按平台和统计窗口分组，保留版本与时间。缺失数据留空，不补零。 |
+
+复盘表每条记录含 platform（与交接包 titles 的平台键一致）、release、window、observed_at（ISO 日期时间）、cover、opening、topic。至少填写一项实测指标。cover_ctr、retention_3s、retention_30s、completion、save_rate 用 0 至 100 百分数，watch_seconds 用秒，views 为播放量，follower_delta 可为负。可另记评论主题。对照同一平台同一窗口的封面点击、前三秒与三十秒留存、平均观看、完播和收藏，提出下一期一个可检验的变化。单期数据只作线索。
+
+## 7. 续跑与版本判断
+
+dashboard 的 ready 表示已登记的文件和依赖摘要一致，present 表示只发现文件，validated 表示发布包通过当前结构校验。stale 时先看 changed 列出的变化，沿上游到下游复核，保留可复用素材。paused 时优先恢复本次已确认的队列。用 `status PROJECT` 查全部摘要，用 `image-audit PROJECT` 查图像细节。面板给出的下一步是建议，不能代替试听、目视验收、费用确认或发布授权。
+
+通用阈值、片框颜色和配乐方向见 [direction.json](../../configs/direction.json)。每期方案、证据、采用记录和运营指标保存在本期目录。

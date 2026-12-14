@@ -1,6 +1,7 @@
 import argparse,hashlib,json,os,asyncio,uuid,subprocess,re
 from pathlib import Path
 from core import *
+from production import COMMANDS, run as production_run
 
 IMAGE_BACKENDS = ("codex", "devpool")
 VOICE_TAGS = re.compile(r'\[(?:sad|happy|angry|neutral|surprised|fearful|disgusted)\]', re.IGNORECASE)
@@ -56,6 +57,8 @@ def check_creative(project, source=None):
                     if key in pack["book"]}
         if any(book.get(key) != value for key, value in metadata.items()):
             save(book_path, {**book, **metadata})
+    if (project/"project_state.json").is_file():
+        record(project,"creative_pack",target,{"script.md": digest(project/"script.md")})
     result["saved_to"] = str(target)
     return result
 
@@ -120,16 +123,20 @@ def generate_voice(project, source, paid_authorized, repair=False):
 
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","opening-plan","opening-video","draft","doctor","voice","asr","runtime-label"]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
+ ap=argparse.ArgumentParser(description="阿正讲书工坊 v2.2 · 命令示例见 modules/production/GUIDE.md")
+ ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","opening-plan","opening-video","draft","doctor","voice","asr","runtime-label",*COMMANDS]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
  ap.add_argument("--ambience",type=Path,help="Optional isolated effects WAV for opening-video")
  ap.add_argument("--static-opening",action="store_true",help="Explicitly export a still-only draft this time")
  ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
  ap.add_argument("--layout", choices=("horizontal","vertical"),
                  help="Override the configured draft layout (vertical by default)")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
+ ap.add_argument("--score",type=Path,help="Optional music ducking and ambience cue sheet for mix-voice")
  ap.add_argument("--music", type=Path, help="Stereo background music for mix-voice")
- ap.add_argument("--output", type=Path, help="New delivery WAV for mix-voice")
+ ap.add_argument("--output", type=Path, help="New delivery WAV, JSON report or release/draft folder")
  args=ap.parse_args();p=args.project.resolve();c=args.command
+ if args.score is not None and c!="mix-voice":
+  ap.error("--score requires mix-voice")
  if args.static_opening and c!="draft":
   ap.error("--static-opening is only valid with draft")
  if args.ambience and c!="opening-video":
@@ -140,9 +147,10 @@ def main():
   ap.error("--backend is only valid with image-backend")
  if args.repair and c != "voice":
   ap.error("--repair is only valid with voice")
- if args.layout is not None and c != "draft":
-  ap.error("--layout is only valid with draft")
- if c=="init": result=init(p,args.title,args.minutes)
+ if args.layout is not None and c not in ("draft","voice-plan"):
+  ap.error("--layout is only valid with draft or voice-plan")
+ if c in COMMANDS: result=production_run(c,p,args)
+ elif c=="init": result=init(p,args.title,args.minutes)
  elif c=="status": result=status(p)
  elif c=="runtime-label":
   from runtime_label import runtime_label
@@ -153,6 +161,10 @@ def main():
  elif c=="chapter-timeline":
   from chapter_timeline import build_chapter_timeline
   result=build_chapter_timeline(p,args.input)
+  if (p/"project_state.json").is_file():
+   inputs=[p/"script.md",p/"creative_pack.json",p/"audio/final.json",args.input.resolve()]
+   record(p,"chapter_timeline",p/"subtitles/chapter_timeline.json",
+          {f.relative_to(p).as_posix():digest(f) for f in inputs})
  elif c=="audio": result=audio(p,args.input)
  elif c=="merge-audio":
   from merge_audio import merge_audio
@@ -163,7 +175,7 @@ def main():
    ap.error("mix-voice requires --input, --music and --output")
   if not args.output.resolve().is_relative_to(p/"audio"):
    ap.error("mix-voice output must be in the project audio directory")
-  result=render_mix(args.input,args.music,args.output)
+  result=render_mix(args.input,args.music,args.output,score=args.score)
  elif c=="storyboard": result=storyboard(p,args.input,args.style)
  elif c=="images":
   from opening import next_step
@@ -176,10 +188,8 @@ def main():
   result=register(p,args.input,args.ambience)
  elif c=="image-backend": result=image_backend(p,args.backend)
  elif c=="queue":
-  b=read(p/"storyboard.json")
-  image_format={"aspect_ratio":b["image_aspect_ratio"]} if "image_aspect_ratio" in b else {}
-  result=[dict(id=s["id"],prompt=s["prompt"],status=s["status"],references=[],**image_format) for s in b["shots"] if not s.get("image")]
-  save(p/"images/queue.json",result)
+  from art_review import queue
+  result=queue(p)
  elif c=="draft":
   from draft import export
   result=export(p,chapter_timeline=args.input.resolve() if args.input else None,layout=args.layout,static_opening=args.static_opening)
@@ -189,9 +199,15 @@ def main():
  elif c=="voice":
   result=generate_voice(p,args.input,args.paid_authorized,repair=args.repair)
  elif c=="asr":
-  a=read(p/"audio/final.json");cmd=[tool("coli"),"asr","-j","--model","sensevoice","--language","zh",str(p/a["file"])];proc=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",check=True);result=json.loads(proc.stdout);save(p/"subtitles"/("raw_"+uuid.uuid4().hex+".json"),result)
+  a=read(p/"audio/final.json");cmd=[tool("coli"),"asr","-j","--model","sensevoice","--language","zh",str(p/a["file"])];proc=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",check=True)
+  raw=json.loads(proc.stdout)
+  name="raw_"+uuid.uuid4().hex
+  save(p/"subtitles"/(name+".json"),raw)
+  chunks=raw.get("chunks",[raw]) if isinstance(raw,dict) else raw
+  result={"raw":name+".json","audio_sha256":a["sha256"],"script_sha256":digest(p/"script.md"),"chunks":chunks}
+  save(p/"subtitles"/(name+"_evidence.json"),result)
  print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__":
  try: main()
  except Exception as e:
-  print(json.dumps({"ok":False,"error":str(e) if isinstance(e,ValueError) else type(e).__name__},ensure_ascii=False));raise SystemExit(2)
+  print(json.dumps({"ok":False,"error":str(e) if isinstance(e,(ValueError,FileNotFoundError,FileExistsError,KeyError)) else type(e).__name__},ensure_ascii=False));raise SystemExit(2)

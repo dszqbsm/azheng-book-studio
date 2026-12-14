@@ -1,0 +1,169 @@
+"""Additional studio commands for creative planning, visual review and delivery."""
+from pathlib import Path
+import json
+
+from core import read, status, digest
+
+
+def mismatches(root, files):
+    return [name for name,key in files.items() if not (root/name).is_file() or digest(root/name)!=key]
+
+
+COMMANDS = (
+    "dashboard","direction","voice-plan","caption-align","caption-register","caption-audit","caption-apply","image-bind","image-audit",
+    "opening-review","draft-audit","install-draft","video-qc","publish-kit","performance",
+)
+
+
+def dashboard(p):
+    """Use live artifacts, not a manually updated progress counter."""
+    from art_review import inventory
+    from publishing import validate_package
+    items = status(p)["artifacts"]
+    state = read(p/"STORY_PROJECT.json") if (p/"STORY_PROJECT.json").exists() else {}
+    stale = {k:v.get("changed",[]) for k,v in items.items() if not v["valid"]}
+    if "draft" in items and (p/"direction.json").exists() and "direction.json" not in items["draft"]["inputs"]:
+        stale.setdefault("draft",[]).append("direction.json")
+    # Surface upstream changes even when derived files have not been regenerated yet.
+    for name, deps in (("audio",["script"]),("captions",["audio"]),("chapter_timeline",["creative_pack","audio"]),
+                       ("storyboard",["captions","audio"]),("opening_plan",["storyboard"]),
+                       ("opening_video",["opening_plan"]),("draft",["storyboard","chapter_timeline","audio"])):
+        if name in items:
+            for dep in deps:
+                if dep in stale:
+                    stale.setdefault(name,[]).append(dep)
+    stages = {k:("stale" if k in stale else "ready") for k in items}
+    stages.setdefault("creative_pack","present" if (p/"creative_pack.json").is_file() else "missing")
+    result = {"title":read(p/"book.json").get("title"),"stages":stages,"changed":stale}
+    for name,file in (("captions","subtitles/captions.json"), ("chapter_timeline","subtitles/chapter_timeline.json")):
+        if (p/file).exists():
+            stages.setdefault(name,"present")
+            result[name]=len(read(p/file)["cues" if name=="captions" else "chapters"])
+    if (p/"audio/final.json").is_file():
+        result["duration"]=read(p/"audio/final.json")["duration"]
+    if (p/"storyboard.json").is_file():
+        try:
+            work=inventory(p)
+            result["images"]={k:work[k] for k in ("total","counts","paused","pilot_pending","issues")}
+            result["images"]["next_shots"]=work["next_shots"][:8]
+            complete=work["total"]==work["counts"].get("approved",0) and not work["issues"]
+            stages["images"]="ready" if complete else "paused" if work["paused"] else "review"
+        except (ValueError,OSError) as error:
+            stages["images"]="review"
+            result["image_error"]=str(error)
+    if (p/"opening/video.json").is_file():
+        result["opening_end"]=read(p/"opening/video.json")["end"]
+    if "draft" in items:
+        result["draft"]=items["draft"]["file"]
+    package=state.get("publishing_package")
+    latest=p/"publishing/latest-kit.json"
+    if latest.exists():
+        kit=read(latest)
+        package=kit["package"]
+        result["kit"]=kit["archive"]
+    if package:
+        try:
+            _,_,_,files=validate_package(p/package)
+            stages["package"]="validated"
+            result["package"]=package
+            if latest.exists():
+                archive=Path(kit["archive"])
+                changed=mismatches(p,kit.get("inputs",{})) + mismatches(Path(kit["folder"]),kit.get("files",{}))
+                if (changed or not archive.is_file() or digest(archive)!=kit["sha256"]
+                        or any(kit["covers"].get(k)!=digest(v) for k,v in files.items())
+                        or kit["manifest_sha256"]!=digest(p/package)):
+                    stages["package"]="stale"
+                    stale["package"]=changed or ["release archive or sources"]
+            elif state.get("publication_review"):
+                expected=read(p/state["publication_review"]).get("covers_verified",{})
+                if any(expected.get(k)!=digest(v) for k,v in files.items()):
+                    stages["package"]="stale"
+                    stale["package"]=["covers"]
+        except (ValueError,OSError,KeyError) as e:
+            stages["package"]="stale"
+            stale["package"]=[str(e)]
+    if package and "chapter_timeline" in stale:
+        stages["package"]="stale"
+        stale.setdefault("package",[]).append("chapter_timeline")
+    if ("draft" in items and "opening_video" in stale and
+            any(f.replace("\\","/")=="opening/video.json" for f in items["draft"]["inputs"])):
+        stages["draft"]="stale"
+        stale.setdefault("draft",[]).append("opening_video")
+    if "draft" in items and stages.get("images")!="ready":
+        stages["draft"]="stale"
+        stale.setdefault("draft",[]).append("images")
+    steps = [("script","script"),("creative_pack","check-creative"),("audio","voice-plan"),
+             ("captions","asr / caption-align / caption-register"),("chapter_timeline","chapter-timeline"),
+             ("storyboard","storyboard"),("images","image-audit / queue")]
+    if read(p/"book.json").get("dynamic_opening") or "opening_plan" in items:
+        steps.extend([("opening_plan","opening-plan"),("opening_video","opening-review / opening-video")])
+    steps.extend([("draft","draft"),("package","cover-review / publish-kit")])
+    result["next_step"]=next((cmd for stage,cmd in steps if stages.get(stage) not in
+                              ("ready","present","validated")), "review exported video / performance")
+    return result
+
+
+def run(c,p,args):
+    src=args.input.resolve() if args.input else None
+    dst=args.output.resolve() if args.output else None
+    if c in ("caption-align","caption-register","caption-apply","image-bind","opening-review","video-qc","publish-kit") and not src:
+        raise ValueError(f"{c} requires --input")
+    if c in ("install-draft","publish-kit") and not dst:
+        raise ValueError(f"{c} requires --output pointing to a new folder")
+    if c not in ("install-draft","publish-kit") and dst and (dst.exists() or dst.suffix.lower()!=".json"):
+        raise ValueError("Choose a new JSON report path")
+    if c=="dashboard":
+        result=dashboard(p)
+    elif c=="direction":
+        from direction import report
+        result=report(p)
+    elif c=="voice-plan":
+        from reading_review import voice_plan
+        result=voice_plan(p,src,vertical=args.layout!="horizontal")
+    elif c=="caption-align":
+        from reading_review import align_script
+        result=align_script(p,src)
+    elif c=="caption-register":
+        from reading_review import register_captions
+        result=register_captions(p,src)
+    elif c=="caption-apply":
+        from reading_review import apply_splits
+        result=apply_splits(p,src)
+    elif c=="caption-audit":
+        from reading_review import caption_audit
+        result=caption_audit(p,src)
+    elif c=="image-bind":
+        from art_review import bind
+        result=bind(p,read(src)["files"])
+    elif c=="image-audit":
+        from art_review import review_update,inventory,queue
+        if src:
+            review_update(p,read(src))
+            queue(p)
+        result=inventory(p,compare=True)
+    elif c=="opening-review":
+        from delivery import opening_review
+        result=opening_review(p,src)
+    elif c=="draft-audit":
+        from delivery import audit_draft
+        result=audit_draft(p,src)
+    elif c=="install-draft":
+        from delivery import install
+        return install(p,dst)
+    elif c=="video-qc":
+        from delivery import check_video
+        result=check_video(p,src)
+    elif c=="publish-kit":
+        from release_kit import kit
+        return kit(p,src,dst)
+    elif c=="performance":
+        from release_kit import performance
+        result=performance(p,src)
+    else:
+        raise ValueError("Unknown production command")
+    if dst:
+        dst.parent.mkdir(exist_ok=True,parents=True)
+        with dst.open("x",encoding="utf8") as out:
+            json.dump(result,out,ensure_ascii=False,indent=2,allow_nan=False)
+        return {"report":str(dst)}
+    return result

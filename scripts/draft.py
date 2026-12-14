@@ -1,5 +1,5 @@
 from pathlib import Path
-import uuid, shutil, math, json
+import uuid, shutil, json
 from core import read, images, status, record, digest, image_ratio_parts
 from opening import VIDEO, STAGES
 
@@ -84,6 +84,10 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  if any(not info["valid"] for stage, info in artifacts.items() if stage!="draft" and stage not in STAGES):
   raise ValueError("Stale upstream artifacts; regenerate affected stages")
  book=read(p/"book.json")
+ from direction import PLAN as ART_PLAN, settings, timeline, apply_camera
+ direction, background = settings(p)
+ if vertical:
+  vertical["background"].update(background)
  opening=None
  if not static_opening and (book.get("dynamic_opening") or STAGES.intersection(artifacts)):
   if not artifacts.get("opening_plan",{}).get("valid"):
@@ -122,6 +126,22 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   else:
    verify_legacy_subtitles(legacy_caption_reference,original_captions["cues"],fps)
    captions=original_captions
+ opening_end=round(round(opening["end"]*fps)*1000000/fps) if opening else 0
+ if opening and opening_end<=0:
+  raise ValueError("Opening shorter than one frame")
+ scenes=timeline(b["shots"],direction,opening_end,fps)
+ insert_inputs={}
+ for shot,start,end,motion in scenes:
+  if motion=="video":
+   from opening import _inside, _validate_video
+   asset=_inside(p,direction["inserts"][shot["id"]])
+   if asset.suffix.lower()!=".mp4":
+    raise ValueError("Use a picture-only MP4 for "+shot["id"])
+   _validate_video(asset,(end-start)/1000000)
+   key=digest(asset)
+   if key in insert_inputs.values() or (opening and key==digest(p/opening["video"])):
+    raise ValueError("Repeated video insert: "+shot["id"])
+   insert_inputs[asset.relative_to(p).as_posix()]=key
  import pyJianYingDraft as d
 
  root=p/"draft"
@@ -142,11 +162,7 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  if vertical:
   scene_center=vertical["scene_top"]+vertical["scene_height"]/2
   scene_settings=d.ClipSettings(transform_y=1-2*scene_center/height)
- opening_end=0
  if opening:
-  opening_end=round(round(opening["end"]*fps)*1000000/fps)
-  if opening_end<=0:
-   raise ValueError("Opening shorter than one frame")
   def opening_segment(asset,material_type,segment_type,**options):
    material=material_type(copy(opening[asset]))
    return segment_type(material,d.Timerange(0,opening_end),
@@ -154,17 +170,16 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   script.add_segment(opening_segment("video",d.VideoMaterial,d.VideoSegment,
                                      volume=0,clip_settings=scene_settings),"Images")
   video_end=opening_end
- for index,s in enumerate(b["shots"]):
-  start=max(opening_end,round(round(s["start"]*fps)*1000000/fps))
-  shot_end=round((math.ceil(s["end"]*fps) if index==len(b["shots"])-1 else round(s["end"]*fps))*1000000/fps)
-  if opening and shot_end<=opening_end:
-   continue
+ for s,start,shot_end,motion in scenes:
   video_end=shot_end
   duration=shot_end-start
-  seg=d.VideoSegment(d.VideoMaterial(copy(s["image"])),d.Timerange(start,duration),volume=0,clip_settings=scene_settings)
-  inward=s.get("motion","slow_push_in")!="slow_pull_out"
-  seg.add_keyframe(d.KeyframeProperty.uniform_scale,0,1.05 if inward else 1.15)
-  seg.add_keyframe(d.KeyframeProperty.uniform_scale,duration-1,1.15 if inward else 1.05)
+  if motion=="video":
+   mat=d.VideoMaterial(copy(direction["inserts"][s["id"]]))
+   seg=d.VideoSegment(mat,d.Timerange(start,duration),source_timerange=d.Timerange(0,mat.duration),
+                      volume=0,clip_settings=scene_settings)
+  else:
+   seg=d.VideoSegment(d.VideoMaterial(copy(s["image"])),d.Timerange(start,duration),volume=0,clip_settings=scene_settings)
+   apply_camera(d,seg,motion,duration)
   script.add_segment(seg,"Images")
  if vertical:
   from vertical_frame import add_vertical_frame
@@ -225,5 +240,10 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
    inputs["book.json"]=digest(p/"book.json")
  if approval is not None:
   inputs["creative_pack.json"]=approval["creative_pack_sha256"]
+ inputs.update(insert_inputs)
+ if (p/"images/review.json").is_file():
+  inputs["images/review.json"]=digest(p/"images/review.json")
+ if (p/ART_PLAN).is_file():
+  inputs[ART_PLAN]=digest(p/ART_PLAN)
  record(p,"draft",root/name/"draft_content.json",inputs)
  return str(root/name)

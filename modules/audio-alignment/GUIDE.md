@@ -2,6 +2,8 @@
 
 默认顺序：用户确认最终混音无误 → `studio.py asr` 本地 Coli 转录 → Agent 对照同版本 `script.md` 校字（不改文稿措辞） → 输出短句 `subtitles/captions.json` 与基于锚点句的真实章节时间表 → 进入分镜。
 
+按 [制作手册](../production/GUIDE.md) 运行 `caption-align`、复核起读词元、`caption-register`、`caption-audit`。Agent 先排查过长、闪现、过快与可能折行的卡片，确有语义和词元依据时用 `caption-apply` 采用选定的拆分。导出新版本后重查相关分镜和开场切点。
+
 ## 校字与证据保留
 
 - 原始 ASR JSON 不可覆盖；记录最终音频哈希与 `script.md` 哈希，防止对错版本。

@@ -1,0 +1,23 @@
+{
+  "theme": "warm",
+  "palettes": {
+    "warm": {"window": "#372418", "outer": "#130D0A", "bottom": "#090605"},
+    "burgundy": {"window": "#3D181C", "outer": "#150E13", "bottom": "#08070B"},
+    "earth": {"window": "#473021", "outer": "#1F1711", "bottom": "#0D0905"},
+    "jade": {"window": "#173532", "outer": "#0C1817", "bottom": "#050A09"},
+    "indigo": {"window": "#192A42", "outer": "#10131F", "bottom": "#05060C"}
+  },
+  "reading": {
+    "max_chars": 20, "min_seconds": 0.6, "max_cps": 7.5,
+    "screen_width_px": 1080, "max_line_ratio": 0.72, "estimated_font_px": 44
+  },
+  "images": {"pilot_count": 6, "max_dhash_distance": 5, "event_similarity": 0.86},
+  "score": {
+    "家庭悲剧": "低音弦乐、克制钢琴，冲突时让出人声",
+    "历史权谋": "古琴、稀疏低鼓，关键决定前留出安静",
+    "人生命运": "温暖钢琴、大提琴",
+    "乡土文学": "民族乐器、自然环境",
+    "处世古籍": "古琴、箫、轻环境音",
+    "志怪故事": "空灵音色，低沉氛围"
+  }
+}

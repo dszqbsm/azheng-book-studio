@@ -1,4 +1,8 @@
-# azheng-book-studio（v2.1）
+# azheng-book-studio（v2.2）
+
+[制作手册与 JSON 示例](modules/production/GUIDE.md) · [执行入口](SKILL.md) · [运镜、片框和审读配置](configs/direction.json)
+
+新项目先完成双文件入库。已有项目先运行 `PY scripts/studio.py dashboard PROJECT` 查看当前版本、过期依赖、配图验收进度、开场终点和下一步。已有图、已确认文本和已交付草稿应保留。
 
 「阿正读人间」本地多媒体执行工坊。当前采用**“上游文案锁版（Gemini）+ 本地只读执行（ChatGPT/Codex）”**双脑单向流水线：
 
@@ -13,7 +17,9 @@
 4. **封面统一品牌，按故事独立构图。** Codex 从定稿和交接的场景意图中提炼情绪，分别设计 3:4 和 4:3。统一朱红笔刷时长标签、毛笔书名与清晰副字。主色、景别、文字位置和书名方向随作品调整。竖版仅避让左上角标，画面可以铺满。[封面流程](modules/cover-design/GUIDE.md) · [美术规范及《雷雨》v02 样张](references/cover-style-v4.md)
 5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。草稿的「阿正」竖印覆盖完整视频。
 6. **分镜图片验收后默认制作动态开场。** Agent 根据第一场戏的语义和已校正字幕确定结束位置，通常为十几秒或二十几秒。每组按 10 秒准备 Gemini 参考图及逐秒提示词。用户生成回传，Agent 验片、剪辑并登记成片。完整动作优先放在同一组，跨片用物件或环境衔接。[动态开场流程与方案示例](modules/opening-video/GUIDE.md)
-7. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，动态开场后恢复原 16:9 分镜和真实时间轴。画幅上下使用对称暖棕渐变，章节条上沿与视频下沿各有一条 4 px 暖金线，下置 8.5 号暖白字幕。竖屏章节条最多排两行，放不下时只精简屏幕章名，发布包沿用完整章名。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
+7. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，动态开场后恢复原 16:9 分镜和真实时间轴。画幅上下使用对称渐变，可按作品选择五种色调，默认暖棕，章节条上沿与视频下沿各有一条 4 px 暖金线，下置 8.5 号暖白字幕。竖屏章节条最多排两行，放不下时只精简屏幕章名，发布包沿用完整章名。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
+8. **视觉和声音随故事设计。** 定下角色造型和全片光色，再按事件切镜。试片默认 6 镜，逐张验收，依赖图就绪后再出同角色后续镜头。静帧按动作运镜，片尾收住。可用本地授权素材做配乐起伏、局部环境声和正文动态镜头。
+9. **核验随版本走。** 拆字幕只认原音词元，图片验收绑定具体文件，发布包保留双封面摘要。导出成片后可查黑帧、长静止、静音和音画偏移。复盘仅记录用户提供的实测数据。
 
 ## 常用命令
 
@@ -23,23 +29,36 @@
 PY scripts/studio.py init PROJECT --title 人世间 --minutes 25
 PY scripts/studio.py script PROJECT --input /path/to/script.md
 PY scripts/studio.py check-creative PROJECT --input /path/to/creative_pack.json
+PY scripts/studio.py voice-plan PROJECT
+# 本期已明确授权发送正文和支付配音费用后执行
 PY scripts/studio.py voice PROJECT --input /path/to/送配稿.md --paid-authorized
 PY scripts/studio.py mix-voice PROJECT --input 纯旁白.wav --music 古琴.wav --output PROJECT/audio/完整版配音.wav
 PY scripts/studio.py audio PROJECT --input PROJECT/audio/完整版配音.wav
 PY scripts/studio.py asr PROJECT
+PY scripts/studio.py caption-align PROJECT --input PROJECT/subtitles/raw_本期_evidence.json --output 初对.json
+# 核实差异和起读词元后登记
+PY scripts/studio.py caption-register PROJECT --input PROJECT/subtitles/复核_v01.json
+PY scripts/studio.py caption-audit PROJECT --input PROJECT/subtitles/raw_本期_evidence.json
 PY scripts/studio.py chapter-timeline PROJECT --input PROJECT/subtitles/reviewed_tokens.json
 PY scripts/studio.py storyboard PROJECT --input cues.json --style historical-realism
-# 分镜回填图片后，按指南选择末句并编写逐秒方案
+PY scripts/studio.py direction PROJECT
+PY scripts/studio.py queue PROJECT
+# 使用本期选定的生图方式。每批生成后绑定、目视验收和更新队列
+PY scripts/studio.py image-bind PROJECT --input 绑定.json
+PY scripts/studio.py image-audit PROJECT --input 逐镜复核.json
+# 全镜验收后，按指南选择末句并编写逐秒方案
 PY scripts/studio.py images PROJECT
 PY scripts/studio.py opening-plan PROJECT --input PROJECT/opening/brief.json
+PY scripts/studio.py opening-review PROJECT --input PROJECT/opening/回传.json
 # Gemini 回传并剪辑验收后登记纯画面。没有独立环境声时省略 --ambience 及其路径
 PY scripts/studio.py opening-video PROJECT --input PROJECT/opening/cut.mp4 --ambience PROJECT/opening/effects.wav
 PY scripts/studio.py draft PROJECT
-PY scripts/studio.py draft PROJECT --layout horizontal
+PY scripts/studio.py draft-audit PROJECT
+# 需要横屏时对 draft 命令加 --layout horizontal，核验后用 install-draft 安装到新目录
 PY scripts/studio.py runtime-label PROJECT
 # 按封面指南独立出两张图，将路径写入发布包配置。先查看缩略图及角标，再交付
 PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --output PROJECT/cover/review_v01.png
-PY scripts/publishing.py PROJECT/publishing/package_v01.json --package --output PROJECT/publishing/发布包_v01.md
+PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01
 ```
 
 新项目默认启用动态开场。已有项目在登记方案前保留原有静帧导出行为。用户明确要求这次只用静帧时运行 `draft PROJECT --static-opening`，不会删除已登记的开场。命令行负责本地打包、校验和草稿总装，不直接请求 Gemini 服务。

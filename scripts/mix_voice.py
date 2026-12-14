@@ -50,7 +50,57 @@ def write_music_loop(source, target, overlap):
         loop.writeframes(join)
 
 
-def render_mix(narration, music, output):
+def cue_layers(plan_file, inputs, frames):
+    """Build a quiet bed envelope and separately timed, licensed local sound clips."""
+    import math
+    from core import read
+
+    if plan_file is None:
+        return "", "", [], []
+    plan_file = Path(plan_file)
+    plan = read(plan_file)
+    duration = frames / OUTPUT_RATE
+    envelope, parts, labels, sources = [], [], [], []
+    for i, cue in enumerate(plan["cues"]):
+        start, stop = cue["start"], cue["end"]
+        fade = cue.get("fade", min(.35, (stop-start)/3))
+        gain = cue["gain_db"]
+        if (not all(type(v) in (int,float) and math.isfinite(v) for v in (start,stop,fade,gain))
+                or not 0 <= start < stop <= duration or not 0 < fade <= (stop-start)/2):
+            raise ValueError(f"Invalid cue range at {i}")
+        if cue["kind"] == "duck":
+            if not -96 <= gain <= 0:
+                raise ValueError("A duck can only attenuate the music")
+            # Piecewise linear ramps on the background bus only.
+            floor = 0 if gain == -96 else 10**(gain/20)
+            shape = f"clip(min((t-{start})/{fade},({stop}-t)/{fade}),0,1)"
+            envelope.append(f"volume='1-(1-{floor})*{shape}':eval=frame")
+            continue
+        if cue["kind"] not in ("music", "effect") or not -96 <= gain <= -12:
+            raise ValueError("Use a music/effect cue with -96 to -12 dB attenuation")
+        if not str(cue.get("rights") or "").strip():
+            raise ValueError("Record the source or license of each sound clip")
+        path = (plan_file.parent / cue["file"]).resolve()
+        if not path.is_file():
+            raise ValueError(f"Local sound file not found: {path.name}")
+        offset = cue.get("offset", 0)
+        actual = float(run(tool("ffprobe"), "-v", "error", "-show_entries", "format=duration",
+                           "-of", "default=nw=1:nk=1", str(path)).stdout)
+        length = stop-start
+        if not math.isfinite(offset) or offset < 0 or offset+length > actual+.001:
+            raise ValueError(f"Sound cue exceeds {path.name}")
+        n = 1 + inputs.count("-i")
+        inputs.extend(["-i", str(path)])
+        sources.append({"file": str(path), "sha256": digest(path), "rights": cue["rights"]})
+        labels.append(f"[cue{i}]")
+        parts.append(f"[{n}:a:0]aresample={OUTPUT_RATE},atrim=start={offset}:duration={length},"
+                     f"asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,volume={gain}dB,"
+                     f"afade=t=in:d={fade},afade=t=out:st={length-fade}:d={fade},"
+                     f"adelay={round(start*OUTPUT_RATE)}S:all=1[cue{i}];")
+    return "".join(parts), "".join(","+v for v in envelope), labels, sources
+
+
+def render_mix(narration, music, output, *, score=None):
     narration, music, output = map(Path, (narration, music, output))
     if output.suffix.lower() != ".wav" or output.exists():
         raise ValueError("Use a new WAV path for the delivery mix")
@@ -93,13 +143,15 @@ def render_mix(narration, music, output):
 
         fade_in = min(12000, output_frames // 4)
         fade_out = min(38400, output_frames // 4)
+        effects, envelope, labels, sources = cue_layers(score, music_inputs, output_frames)
         filters = (
             f"[0:a]aresample={OUTPUT_RATE},volume={NARRATION_GAIN_DB}dB,"
             "pan=stereo|c0=0.7071067812*c0|c1=0.7071067812*c0[voice];"
             + music_prefix
             + f"{music_bus}atrim=end_sample={output_frames},volume={MUSIC_GAIN_DB}dB,"
-            f"afade=t=in:ns={fade_in},afade=t=out:ss={output_frames-fade_out}:ns={fade_out}[music];"
-            "[voice][music]amix=inputs=2:duration=first:normalize=0[out]"
+            f"afade=t=in:ns={fade_in},afade=t=out:ss={output_frames-fade_out}:ns={fade_out}{envelope}[music];"
+            + effects + "[voice][music]" + "".join(labels)
+            + f"amix=inputs={2+len(labels)}:duration=first:normalize=0[out]"
         )
         staged = temp / "delivery.wav"
         run(ffmpeg, "-v", "error", "-xerror", "-i", str(narration), *music_inputs,
@@ -121,5 +173,6 @@ def render_mix(narration, music, output):
         "duration": output_frames / OUTPUT_RATE, "channels": 2, "sample_rate": OUTPUT_RATE,
         "narration_gain_db": NARRATION_GAIN_DB, "music_gain_db": MUSIC_GAIN_DB,
         "music_crossfade_seconds": overlap / OUTPUT_RATE,
+        "score_sha256": digest(score) if score else None, "sound_sources": sources,
         "true_peak_dbtp": peak if peak != float("-inf") else None,
     }

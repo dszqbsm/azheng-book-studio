@@ -10,7 +10,11 @@ IMAGE_STYLE_DETAILS = {
  ),
 }
 
-def digest(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+def digest(p):
+ h=hashlib.sha256()
+ with Path(p).open("rb") as src:
+  for chunk in iter(lambda:src.read(1024*1024),b""): h.update(chunk)
+ return h.hexdigest()
 def read(p): return json.loads(Path(p).read_text(encoding="utf-8-sig"))
 def save(p,data):
  p=Path(p);p.parent.mkdir(parents=True,exist_ok=True)
@@ -30,8 +34,15 @@ def record(p,stage,file,inputs):
  p=Path(p);s=read(p/"project_state.json");s["artifacts"][stage]=dict(file=str(Path(file).relative_to(p)),sha256=digest(file),inputs=inputs);save(p/"project_state.json",s)
 def status(p):
  p=Path(p);s=read(p/"project_state.json")
+ cache={}
  for a in s["artifacts"].values():
-  a["valid"]=all((p/f).is_file() and digest(p/f)==h for f,h in {a["file"]:a["sha256"],**a["inputs"]}.items())
+  changed=[]
+  for f,h in {a["file"]:a["sha256"],**a["inputs"]}.items():
+   file=p/f
+   if file not in cache: cache[file]=digest(file) if file.is_file() else None
+   if cache[file]!=h: changed.append(f)
+  a["valid"]=not changed
+  if changed: a["changed"]=changed
  return s
 def ingest(p,source):
  p=Path(p);text=Path(source).read_text(encoding="utf-8-sig");parts=re.split(r"(?m)^## +",text)
@@ -70,16 +81,33 @@ def storyboard(p,cues_path,style):
   if not all(math.isfinite(cue[k]) for k in ["start","end"]) or cue["start"]<previous or cue["end"]<=cue["start"] or cue["end"]>a["duration"]+0.001: raise ValueError("Invalid cue timing")
   previous=cue["end"]
  shots=[];start=0;group=[]
+ directed=any(cue.get("cut_after") for cue in c["cues"])
  for cue in c["cues"]:
   group.append(cue)
   kind=cue.get("type","knowledge");limit={"conflict":8,"history":12,"knowledge":16,"atmosphere":20}[kind]
-  if cue["end"]-start>=limit or cue is c["cues"][-1]:
+  if cue.get("cut_after") or (not directed and cue["end"]-start>=limit) or cue is c["cues"][-1]:
    end=cue["end"] if cue is not c["cues"][-1] else a["duration"]
    text="".join(x["text"] for x in group)
-   shots.append(dict(id=f"s{len(shots)+1:04}",start=start,end=end,narration=text,type=kind,image=None,status="pending",prompt=f"{style}；{ratio} {composition}；{text}；{style_details}，主体清晰，场景自然延伸到画框四边，画面连续满幅，无字幕预留区、底板、暗带、遮罩或黑边，无文字无水印"));start=end;group=[]
+   visual=cue.get("event") or text
+   shots.append(dict(id=f"s{len(shots)+1:04}",start=start,end=end,narration=text,type=kind,image=None,status="pending",prompt=f"{style}；{ratio} {composition}；{visual}；{style_details}，主体清晰，场景自然延伸到画框四边，画面连续满幅，无字幕预留区、底板、暗带、遮罩或黑边，无文字无水印"))
+   for key in ("event","scene","shot_size","focus","travel","motion","role_ids","planned_reference_shots","is_reference","time_context","setting_id"):
+    if key in cue: shots[-1][key]=cue[key]
+   start=end;group=[]
  data=dict(schema=1,audio_sha256=a["sha256"],script_sha256=digest(p/"script.md"),duration=a["duration"],image_aspect_ratio=ratio,shots=shots)
- validate(data);save(p/"storyboard.json",data);record(p,"storyboard",p/"storyboard.json",{"script.md":digest(p/"script.md"),"audio/final.json":digest(p/"audio/final.json")});return data
- def_unused=0
+ if directed:
+  data["visual_review_required"]=True
+ inputs={"script.md":digest(p/"script.md"),"audio/final.json":digest(p/"audio/final.json")}
+ for f in ["subtitles/chapter_timeline.json","research/visual-bible.json"]:
+  if (p/f).is_file(): inputs[f]=digest(p/f)
+ source=Path(cues_path).resolve()
+ if source.is_relative_to(p.resolve()) and source!=(p/"storyboard.json").resolve():
+  inputs[source.relative_to(p.resolve()).as_posix()]=digest(source)
+ if (p/"subtitles/captions.json").is_file():
+  data["captions_sha256"]=digest(p/"subtitles/captions.json")
+  inputs["subtitles/captions.json"]=data["captions_sha256"]
+ validate(data);save(p/"storyboard.json",data)
+ record(p,"storyboard",p/"storyboard.json",inputs)
+ return data
 def validate(b):
  end=0;ids=set()
  for s in b["shots"]:
@@ -95,10 +123,15 @@ def image_ratio_parts(ratio):
 def images(p):
  from PIL import Image
  p=Path(p);b=read(p/"storyboard.json");validate(b)
+ hashes={}
  for s in b["shots"]:
   if not s.get("image"): raise ValueError("Missing image: "+s["id"])
   f=(p/s["image"]).resolve()
   if not f.is_relative_to(p.resolve()): raise ValueError("Image outside project")
+  key=digest(f)
+  if key in hashes: raise ValueError(f"Duplicate image: {hashes[key]} and {s['id']}")
+  if s.get("image_sha256") and key!=s["image_sha256"]: raise ValueError("Image changed: "+s["id"])
+  hashes[key]=s["id"]
   with Image.open(f) as im:
    im.verify()
   with Image.open(f) as im:
@@ -107,4 +140,9 @@ def images(p):
     width,height=image_ratio_parts(b["image_aspect_ratio"])
     if abs(im.width*height-im.height*width)>max(width,height):
      raise ValueError(f"Image aspect ratio mismatch: {s['id']} ({im.width}x{im.height}, expected {b['image_aspect_ratio']})")
+ if b.get("visual_review_required") or (p/"images/review.json").is_file():
+  from art_review import inventory
+  report=inventory(p)
+  if report["counts"].get("approved",0)!=len(b["shots"]):
+   raise ValueError("Visual review incomplete. Run studio.py image-audit.")
  return b

@@ -1,5 +1,5 @@
 {
-  "source": "用户指定的发布约束（v2.0：文案只读交接 + 去除助眠标签 + 3:4封面安全区），非平台规则实时查询",
+  "source": "用户指定的发布约束，含只读交接、标签、品牌规范及封面避让范围。未实时查询平台规则。",
   "require_all_platforms": true,
   "tag_rules": {
     "exact_count": 5,
@@ -47,54 +47,26 @@
     "covers"
   ],
   "covers": {
-    "style_id": "huaiyinhou-centered-v4-safezone",
-    "style_guide": "references/cover-style-v3.md",
+    "style_id": "azheng-story-led",
+    "style_guide": "references/cover-style-v4.md",
     "typography": {
-      "reference_edition": "史记·淮阴侯列传 发布封面 v02（3:4 升级顶留白安全区）",
-      "align": "center_each_line_within_text_box",
-      "ink_srgb": {
-        "minutes_number": "#901009",
-        "minutes_label": "#0C2026",
-        "title": "#0C2026",
-        "subtitle": "#720D05"
-      },
-      "layouts": {
-        "3:4": {
-          "reference": "references/cover-samples/huaiyinhou-v02-3x4.jpg",
-          "top_safe_margin_pct": 14,
-          "top_left_avoid_pct_xyxy": [
-            0,
-            0,
-            42,
-            14
-          ],
-          "box_pct_xyxy": [
-            4,
-            14,
-            96,
-            54
-          ],
-          "ink_height_px": {
-            "minutes_number": 128,
-            "minutes_label": 76,
-            "title": 200,
-            "subtitle": 80
-          }
-        },
-        "4:3": {
-          "reference": "references/cover-samples/huaiyinhou-v02-4x3.jpg",
-          "box_pct_xyxy": [
-            4,
-            10,
-            43,
-            79
-          ],
-          "ink_height_px": {
-            "minutes_number": 150,
-            "minutes_label": 80,
-            "title": 190,
-            "subtitle": 60
-          }
+      "minutes": "朱红笔刷底，暖白字，使用 runtime-label 的 cover_short_line",
+      "title": "有表现力的毛笔书法，书名最醒目，横排或竖排",
+      "subtitle": "清晰的中粗宋体或楷体，按语义换行，保留原文和标点"
+    },
+    "composition": "横竖版分别构图。按本书情绪决定主色、光影、景别、人物尺度、字位和字号，避免无意义的大块留白。",
+    "review": {
+      "thumbnail_width_px": 156,
+      "portrait_badge_pct_xyxy": [
+        0,
+        0,
+        42,
+        14
+      ],
+      "references_by_collection": {
+        "文学人间": {
+          "3:4": "references/cover-samples/leiyu-v02-3x4.jpg",
+          "4:3": "references/cover-samples/leiyu-v02-4x3.jpg"
         }
       }
     },

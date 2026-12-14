@@ -40,8 +40,13 @@
 }
 ```
 
-2. 运行校验与渲染命令：
-   `PY /技能绝对路径/scripts/publishing.py /项目绝对路径/publishing/package_v01.json --package --output /项目绝对路径/publishing/发布包_v01.md`
+2. 依照[封面流程](../cover-design/GUIDE.md)核对原图，再生成 156 px 宽对照图，目视检查文字层级、故事焦点和竖版左上角标。确认两版后再渲染发布包。更换成图时更新对应的 `covers` 路径并另存新版本。
+
+   ```bash
+   PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --output PROJECT/cover/review_v01.png
+   PY scripts/publishing.py PROJECT/publishing/package_v01.json --package --output PROJECT/publishing/发布包_v01.md
+   ```
+
 3. 校验项包括：
    - 四平台标题完整性与字数上限（小红书 ≤20 字、抖音 ≤30 字、视频号 ≤16 字、快手不限）；
    - 一句话简介与 5 个清醒标签合规性（黑名单拦截）；

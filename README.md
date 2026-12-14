@@ -10,7 +10,7 @@
 1. **去除助眠标签、收拢核心合集：** `configs/publishing.json` 禁用 `#听书助眠`、`#睡前听书` 等低转化标签，固定校验 5 个清醒标签（必含 `#读书分享`、`#精读名著`、`#书名`）；合集收敛为 `文学人间`、`正史权谋`、`处世古籍`。
 2. **取消 0 秒口播报题与默认章标题朗读：** `configs/voice.json` 默认 `"speak_chapter_headings": false`，送配脚本自动跳过 `##` 章标题行，直接从正文第 1 句进入冲突/痛点，不再在报题或章标题后硬插 0.500 秒静音。`runtime-label` 仅用于封面与标题分钟档位。
 3. **前置入库及付费校验：** `check-creative` 检查标题、标签、合集、置顶评论和各章锚点，`voice` 在付费前重新检查当前文件和实际送配稿。
-4. **3:4 竖版封面避让左上角系统角标：** `references/cover-style-v3.md` 与 `configs/publishing.json` 将 3:4 文字区下移至 `y: 14%–54%`，避开抖音他人视角的 `置顶 / 未看 / X小时前` 标签。
+4. **封面统一品牌，按故事独立构图。** Codex 从定稿和交接的场景意图中提炼情绪，分别设计 3:4 和 4:3。统一朱红笔刷时长标签、毛笔书名与清晰副字。主色、景别、文字位置和书名方向随作品调整。竖版仅避让左上角标，画面可以铺满。[封面流程](modules/cover-design/GUIDE.md) · [美术规范及《雷雨》v02 样张](references/cover-style-v4.md)
 5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。草稿的「阿正」竖印覆盖完整视频。
 6. **分镜图片验收后默认制作动态开场。** Agent 根据第一场戏的语义和已校正字幕确定结束位置，通常为十几秒或二十几秒。每组按 10 秒准备 Gemini 参考图及逐秒提示词。用户生成回传，Agent 验片、剪辑并登记成片。完整动作优先放在同一组，跨片用物件或环境衔接。[动态开场流程与方案示例](modules/opening-video/GUIDE.md)
 7. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，动态开场后恢复原 16:9 分镜和真实时间轴。画幅上下使用对称暖棕渐变，章节条上沿与视频下沿各有一条 4 px 暖金线，下置 8.5 号暖白字幕。竖屏章节条最多排两行，放不下时只精简屏幕章名，发布包沿用完整章名。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
@@ -36,6 +36,9 @@ PY scripts/studio.py opening-plan PROJECT --input PROJECT/opening/brief.json
 PY scripts/studio.py opening-video PROJECT --input PROJECT/opening/cut.mp4 --ambience PROJECT/opening/effects.wav
 PY scripts/studio.py draft PROJECT
 PY scripts/studio.py draft PROJECT --layout horizontal
+PY scripts/studio.py runtime-label PROJECT
+# 按封面指南独立出两张图，将路径写入发布包配置。先查看缩略图及角标，再交付
+PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --output PROJECT/cover/review_v01.png
 PY scripts/publishing.py PROJECT/publishing/package_v01.json --package --output PROJECT/publishing/发布包_v01.md
 ```
 

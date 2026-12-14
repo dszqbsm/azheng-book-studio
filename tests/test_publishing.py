@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from publishing import (
     CONFIG_PATH,
     CHAPTER_TIMELINE,
+    render_cover_review,
     render_package,
     validate_chapters,
     validate_creative_pack,
@@ -115,6 +116,31 @@ class PublishingTests(unittest.TestCase):
             pack_path.write_text(json.dumps(bad_col, ensure_ascii=False), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'collection'):
                 validate_creative_pack(pack_path, script_path=script_path)
+
+    def test_cover_review_masks_only_the_portrait_copy_and_uses_collection_samples(self):
+        from PIL import ImageChops
+
+        with tempfile.TemporaryDirectory() as tmp:
+            portrait = Path(tmp) / 'portrait.png'
+            landscape = Path(tmp) / 'landscape.png'
+            Image.new('RGB', (1080, 1440), 'white').save(portrait)
+            Image.new('RGB', (1440, 1080), 'blue').save(landscape)
+            covers = {'3:4': portrait, '4:3': landscape}
+            original_hashes = [digest(file) for file in covers.values()]
+
+            def review(collection):
+                package = ({'collection': {'name': collection}}, [], {}, covers)
+                with patch('publishing.validate_package', return_value=package):
+                    return render_cover_review('package.json')
+
+            sheet = review('正史权谋')
+            plain = sheet.crop((10, 26, 166, 234))
+            masked = sheet.crop((176, 26, 332, 234))
+            self.assertEqual(plain.getcolors(), [(156 * 208, (255, 255, 255))])
+            self.assertEqual(ImageChops.difference(plain, masked).getbbox(), (0, 0, 66, 29))
+            self.assertEqual(sheet.getpixel((342, 26)), (0, 0, 255))
+            self.assertEqual(review('文学人间').width, sheet.width + 2 * (156 + 10))
+            self.assertEqual([digest(file) for file in covers.values()], original_hashes)
 
     def test_package_inherits_creative_pack_and_renders_pinned_comment(self):
         with tempfile.TemporaryDirectory() as tmp:

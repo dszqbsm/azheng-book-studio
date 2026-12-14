@@ -375,6 +375,41 @@ def validate_package(path):
     return data, titles, chapters, cover_paths
 
 
+def render_cover_review(path):
+    """Show the actual release covers at feed size, with an occluded portrait copy."""
+    from PIL import Image, ImageDraw
+
+    data, _, _, covers = validate_package(path)
+    review = load_config()['covers']['review']
+    width = review['thumbnail_width_px']
+
+    def thumbnail(file):
+        with Image.open(file) as image:
+            size = (width, round(width * image.height / image.width))
+            return image.convert('RGB').resize(size, Image.Resampling.LANCZOS)
+
+    portrait = thumbnail(covers['3:4'])
+    masked = portrait.copy()
+    x0, y0, x1, y1 = review['portrait_badge_pct_xyxy']
+    box = (round(width * x0 / 100), round(masked.height * y0 / 100),
+           round(width * x1 / 100), round(masked.height * y1 / 100))
+    masked.paste('#CB2044', box)
+    panels = [('3:4', portrait), ('3:4 + badge', masked), ('4:3', thumbnail(covers['4:3']))]
+    refs = review['references_by_collection'].get(data['collection']['name'], {})
+    for ratio, filename in refs.items():
+        panels.append((f'Ref {ratio}', thumbnail(CONFIG_PATH.parent.parent / filename)))
+
+    gap, top = 10, 26
+    size = (gap + (width + gap) * len(panels), top + portrait.height + gap)
+    sheet = Image.new('RGB', size, '#252426')
+    draw = ImageDraw.Draw(sheet)
+    for index, (label, image) in enumerate(panels):
+        left = gap + index * (width + gap)
+        draw.text((left, 6), label, fill='white')
+        sheet.paste(image, (left, top))
+    return sheet
+
+
 def render_package(path):
     data, titles, chapters, covers = validate_package(path)
     lines = ['# 发布包', '', '## 四平台标题', '']
@@ -402,11 +437,20 @@ if __name__ == '__main__':
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--chapters', action='store_true', help='Validate chapter names instead of platform titles')
     modes.add_argument('--package', action='store_true', help='Validate and render the complete publication package')
+    modes.add_argument('--cover-review', action='store_true', help='Preview package covers and portrait badge as a PNG')
     modes.add_argument('--creative', action='store_true', help='Validate Gemini creative_pack.json handoff contract')
     parser.add_argument('--script', type=Path, help='Optional script.md path used with --creative to verify anchor sentences')
-    parser.add_argument('--output', type=Path, help='Write publication Markdown to a new file')
+    parser.add_argument('--output', type=Path, help='Write package Markdown or a cover review PNG to a new file')
     args = parser.parse_args()
     try:
+        if args.cover_review:
+            if not args.output or args.output.suffix.lower() != '.png':
+                raise ValueError('--cover-review requires --output FILE.png')
+            sheet = render_cover_review(args.input)
+            with args.output.open('xb') as output:
+                sheet.save(output, format='PNG')
+            print(json.dumps({'ok': True, 'output': str(args.output)}, ensure_ascii=False))
+            raise SystemExit(0)
         if args.creative:
             if args.output:
                 raise ValueError('--output requires --package')
@@ -422,8 +466,8 @@ if __name__ == '__main__':
                 print(text)
             raise SystemExit(0)
         if args.output:
-            raise ValueError('--output requires --package')
+            raise ValueError('--output requires --package or --cover-review')
         validate = validate_chapters if args.chapters else validate_titles
         print(json.dumps(validate(json.loads(args.input.read_text(encoding='utf-8-sig'))), ensure_ascii=False, indent=2))
-    except ValueError as error:
+    except (ValueError, FileExistsError) as error:
         parser.exit(2, str(error) + '\n')

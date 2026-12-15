@@ -12,13 +12,13 @@ from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from core import save, read, digest, init, record, images, storyboard, status
-from direction import PATHS, apply_camera, camera_plan, settings, timeline
+from direction import PATHS, apply_camera, camera_plan, report, settings, timeline
 from art_review import inventory, queue, review_update, bind, CHECKS
 from reading_review import caption_audit, apply_splits, aligned_letters, voice_plan, register_captions
 from mix_voice import render_mix, cue_layers
 from production import dashboard
 from release_kit import performance, offline_page
-from delivery import opening_review, install, check_video
+from delivery import audit_pan_focus, opening_review, install, check_video
 
 
 class WorkflowTests(unittest.TestCase):
@@ -54,16 +54,58 @@ class WorkflowTests(unittest.TestCase):
             for scale,x in points:
                 self.assertGreater(scale-abs(x),1)
             keys=[]
-            d=SimpleNamespace(KeyframeProperty=SimpleNamespace(uniform_scale="s",position_x="x",alpha="a"))
+            d=SimpleNamespace(KeyframeProperty=SimpleNamespace(uniform_scale="s",position_x="x",position_y="y",alpha="a"))
             segment=SimpleNamespace(add_keyframe=lambda *k:keys.append(k))
             apply_camera(d,segment,name,4_000_000)
             self.assertTrue(all(0<=key[1]<4_000_000 for key in keys))
+            positions=[k for k in keys if k[0] in ("x","y")]
+            if name in ("pan_left","pan_right","focus_left","focus_right"):
+                self.assertEqual(positions,[("x",0,points[0][1]),("y",0,0.0),
+                                            ("x",3_999_999,points[-1][1]),("y",3_999_999,0.0)])
+            else:
+                self.assertEqual(positions,[])
             if name=="ending":
                 self.assertEqual(keys[-4][2],keys[-3][2])
                 self.assertEqual(keys[-2][2],1)
                 self.assertLess(keys[-1][2],1)
         with self.assertRaises(ValueError):
             camera_plan(shots,{"shots":{"typo":{"motion":"hold"}}})
+
+    def test_audit_pan_focus_rejects_unpaired_or_drifting_keys(self):
+        def segment():
+            def track(prop, start, end):
+                return {"property_type": "KFType" + prop, "keyframe_list": [
+                    {"curveType": "Line", "time_offset": time, "values": [value]}
+                    for time, value in [(0, start), (999999, end)]
+                ]}
+            return {"target_timerange": {"duration": 1000000},
+                    "clip": {"transform": {"x": 0, "y": 0}},
+                    "common_keyframes": [track("PositionX", 0, -.043),
+                                         track("PositionY", .0375, .0375),
+                                         track("ScaleX", 1.025, 1.105)]}
+
+        def check(seg):
+            audit_pan_focus("s0198", "focus_right", seg, .0375)
+
+        check(segment())
+        for defect in ("missing_y", "missing_zero", "wrong_time", "flip_y", "double_offset", "wrong_direction"):
+            with self.subTest(defect=defect):
+                seg = segment()
+                x, y, _ = seg["common_keyframes"]
+                if defect == "missing_y":
+                    seg["common_keyframes"].remove(y)
+                elif defect == "missing_zero":
+                    x["keyframe_list"].pop(0)
+                elif defect == "wrong_time":
+                    y["keyframe_list"][1]["time_offset"] -= 1
+                elif defect == "flip_y":
+                    y["keyframe_list"][1]["values"] = [-.0375]
+                elif defect == "double_offset":
+                    seg["clip"]["transform"]["y"] = .0375
+                else:
+                    x["keyframe_list"][1]["values"] = [.043]
+                with self.assertRaisesRegex(ValueError, "s0198"):
+                    check(seg)
 
     def test_frame_themes_and_overrides(self):
         self.assertEqual(settings(self.p)[1]["window"],"#372418")
@@ -207,30 +249,51 @@ class WorkflowTests(unittest.TestCase):
 
     def test_score_guards(self):
         file=self.p/"score.json"
-        for cue in [dict(kind="duck",start=0,end=5,gain_db=-12),
-                    dict(kind="effect",start=0,end=.7,gain_db=-24,file="unlicensed.wav")]:
-            save(file,{"cues":[cue]})
-            with self.assertRaises(ValueError):
+        score=report(self.p)["score"]
+        self.assertEqual(score["track"],"养心安神曲（古琴）")
+        self.assertEqual(score["cue_kinds"],["effect"])
+        self.assertEqual((score["narration_gain_db"],score["music_gain_db"]),(3,-32))
+        for kind in ("music","duck"):
+            save(file,{"cues":[dict(kind=kind,start=0,end=.7,gain_db=-24)]})
+            with self.assertRaisesRegex(ValueError,"only effect"):
                 cue_layers(file,[],48000)
+        save(file,{"cues":[dict(kind="effect",start=0,end=.7,gain_db=-24,file="unlicensed.wav")]})
+        with self.assertRaisesRegex(ValueError,"license"):
+            cue_layers(file,[],48000)
+        save(file,{"cues":[dict(kind="effect",start=0,end=5,gain_db=-12)]})
+        with self.assertRaisesRegex(ValueError,"range"):
+            cue_layers(file,[],48000)
 
-    def test_duck_and_effect_keep_sample_count(self):
+    def test_effect_keeps_music_and_sample_count(self):
         def silence(name,rate,channels):
             with wave.open(str(self.p/name),"wb") as file:
                 file.setparams((channels,2,rate,0,"NONE",""))
                 file.writeframes(b"\0\0"*channels*rate*2)
         silence("voice.wav",24000,1)
-        silence("music.wav",48000,2)
         import math, struct
+        with wave.open(str(self.p/"music.wav"),"wb") as f:
+            f.setparams((2,2,48000,0,"NONE",""))
+            f.writeframes(b"".join(struct.pack("<hh",round(9000*math.sin(i*.08)),
+                                              round(9000*math.sin(i*.09))) for i in range(96000)))
         with wave.open(str(self.p/"effect.wav"),"wb") as f:
             f.setparams((1,2,24000,0,"NONE",""))
             f.writeframes(b"".join(struct.pack("<h",round(14000*math.sin(i*.04))) for i in range(24000)))
-        save(self.p/"score.json",{"cues":[dict(kind="duck",start=0,end=1,gain_db=-96),
+        save(self.p/"score.json",{"cues":[
              dict(kind="effect",start=.3,end=1.3,gain_db=-18,file="effect.wav",rights="test tone")]})
-        render_mix(self.p/"voice.wav",self.p/"music.wav",self.p/"out.wav",score=self.p/"score.json")
+        render_mix(self.p/"voice.wav",self.p/"music.wav",self.p/"base.wav")
+        with patch.dict("mix_voice.SCORE",reference_sha256=digest(self.p/"music.wav")):
+            result=render_mix(self.p/"voice.wav",self.p/"music.wav",self.p/"out.wav",score=self.p/"score.json")
+        self.assertTrue(result["music_reference_match"])
+        with wave.open(str(self.p/"base.wav")) as f:
+            clean=f.readframes(96000)
         with wave.open(str(self.p/"out.wav")) as f:
             self.assertEqual(f.getnframes(),96000)
-            self.assertFalse(any(f.readframes(10000)))
-            self.assertTrue(any(f.readframes(40000)))
+            mixed=f.readframes(96000)
+        a,b=14400*4,62400*4
+        self.assertTrue(any(clean[:a]))
+        self.assertEqual(clean[:a],mixed[:a])
+        self.assertNotEqual(clean[a:b],mixed[a:b])
+        self.assertEqual(clean[b:],mixed[b:])
 
     def test_metrics_snapshots_idempotent_and_html_escaped(self):
         save(self.p/"creative_pack.json",{"titles":{"douyin":"小城"}})

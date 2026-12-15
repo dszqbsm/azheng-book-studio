@@ -84,7 +84,7 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  if any(not info["valid"] for stage, info in artifacts.items() if stage!="draft" and stage not in STAGES):
   raise ValueError("Stale upstream artifacts; regenerate affected stages")
  book=read(p/"book.json")
- from direction import PLAN as ART_PLAN, settings, timeline, apply_camera
+ from direction import PLAN as ART_PLAN, settings, timeline, apply_camera, moves_horizontally, scene_offset_y
  direction, background = settings(p)
  if vertical:
   vertical["background"].update(background)
@@ -158,10 +158,8 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
   f=p/f;t=materials/(digest(f)[:16]+f.suffix);shutil.copy2(f,t);return str(t)
  script.append_track(d.TrackSpec(d.TrackType.video,"Images"))
  video_end=0
- scene_settings=None
- if vertical:
-  scene_center=vertical["scene_top"]+vertical["scene_height"]/2
-  scene_settings=d.ClipSettings(transform_y=1-2*scene_center/height)
+ scene_y=scene_offset_y(vertical,height)
+ scene_settings=d.ClipSettings(transform_y=scene_y) if vertical else None
  if opening:
   def opening_segment(asset,material_type,segment_type,**options):
    material=material_type(copy(opening[asset]))
@@ -178,8 +176,11 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
    seg=d.VideoSegment(mat,d.Timerange(start,duration),source_timerange=d.Timerange(0,mat.duration),
                       volume=0,clip_settings=scene_settings)
   else:
-   seg=d.VideoSegment(d.VideoMaterial(copy(s["image"])),d.Timerange(start,duration),volume=0,clip_settings=scene_settings)
-   apply_camera(d,seg,motion,duration)
+   # For animated XY, keep the base transform neutral. The position keys
+   # already include the portrait window's vertical offset.
+   placement=None if moves_horizontally(motion) else scene_settings
+   seg=d.VideoSegment(d.VideoMaterial(copy(s["image"])),d.Timerange(start,duration),volume=0,clip_settings=placement)
+   apply_camera(d,seg,motion,duration,scene_y=scene_y)
   script.add_segment(seg,"Images")
  if vertical:
   from vertical_frame import add_vertical_frame

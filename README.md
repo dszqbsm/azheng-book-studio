@@ -18,7 +18,7 @@
 5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。草稿的「阿正」竖印覆盖完整视频。
 6. **分镜图片验收后默认制作动态开场。** Agent 根据第一场戏的语义和已校正字幕确定结束位置，通常为十几秒或二十几秒。每组按 10 秒准备 Gemini 参考图及逐秒提示词。用户生成回传，Agent 验片、剪辑并登记成片。完整动作优先放在同一组，跨片用物件或环境衔接。[动态开场流程与方案示例](modules/opening-video/GUIDE.md)
 7. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，动态开场后恢复原 16:9 分镜和真实时间轴。画幅上下使用对称渐变，可按作品选择五种色调，默认暖棕，章节条上沿与视频下沿各有一条 4 px 暖金线，下置 8.5 号暖白字幕。竖屏章节条最多排两行，放不下时只精简屏幕章名，发布包沿用完整章名。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
-8. **视觉和声音随故事设计。** 定下角色造型和全片光色，再按事件切镜。试片默认 6 镜，逐张验收，依赖图就绪后再出同角色后续镜头。静帧按动作运镜，片尾收住。可用本地授权素材做配乐起伏、局部环境声和正文动态镜头。
+8. **按故事运镜，全程固定古琴。** 定下角色造型和光色，再按事件切镜。默认试片 6 镜，逐张验收。横移和偏移推进保留可编辑的 X、Y 关键帧，纵向中心固定。草稿验收逐镜核对位置和缩放。全程使用立体声《养心安神曲（古琴）》−32 dB，保留必要的环境音效和已确认的正文动态镜头。
 9. **核验随版本走。** 拆字幕只认原音词元，图片验收绑定具体文件，发布包保留双封面摘要。导出成片后可查黑帧、长静止、静音和音画偏移。复盘仅记录用户提供的实测数据。
 
 ## 常用命令
@@ -32,7 +32,7 @@ PY scripts/studio.py check-creative PROJECT --input /path/to/creative_pack.json
 PY scripts/studio.py voice-plan PROJECT
 # 本期已明确授权发送正文和支付配音费用后执行
 PY scripts/studio.py voice PROJECT --input /path/to/送配稿.md --paid-authorized
-PY scripts/studio.py mix-voice PROJECT --input 纯旁白.wav --music 古琴.wav --output PROJECT/audio/完整版配音.wav
+PY scripts/studio.py mix-voice PROJECT --input 纯旁白.wav --music "养心安神曲（古琴）_立体声.wav" --output PROJECT/audio/完整版配音.wav
 PY scripts/studio.py audio PROJECT --input PROJECT/audio/完整版配音.wav
 PY scripts/studio.py asr PROJECT
 PY scripts/studio.py caption-align PROJECT --input PROJECT/subtitles/raw_本期_evidence.json --output 初对.json

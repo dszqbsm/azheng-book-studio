@@ -131,8 +131,8 @@ def main():
  ap.add_argument("--layout", choices=("horizontal","vertical"),
                  help="Override the configured draft layout (vertical by default)")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
- ap.add_argument("--score",type=Path,help="Optional music ducking and ambience cue sheet for mix-voice")
- ap.add_argument("--music", type=Path, help="Stereo background music for mix-voice")
+ ap.add_argument("--score",type=Path,help="可选环境音效表，仅接受 effect，底乐全程固定")
+ ap.add_argument("--music", type=Path, help="《养心安神曲（古琴）》本地立体声原文件")
  ap.add_argument("--output", type=Path, help="New delivery WAV, JSON report or release/draft folder")
  args=ap.parse_args();p=args.project.resolve();c=args.command
  if args.score is not None and c!="mix-voice":
@@ -176,6 +176,8 @@ def main():
   if not args.output.resolve().is_relative_to(p/"audio"):
    ap.error("mix-voice output must be in the project audio directory")
   result=render_mix(args.input,args.music,args.output,score=args.score)
+  if not result["music_reference_match"]:
+   result["music_review"]="音源与参考文件的摘要不同，请在登记前核对是否为《养心安神曲（古琴）》的立体声版本。"
  elif c=="storyboard": result=storyboard(p,args.input,args.style)
  elif c=="images":
   from opening import next_step

@@ -76,7 +76,7 @@ class DraftLayoutTests(unittest.TestCase):
         fake.TextBorder = lambda **kw: kw
         fake.TextShadow = lambda **kw: kw
         fake.ClipSettings = lambda **kw: kw
-        fake.KeyframeProperty = types.SimpleNamespace(uniform_scale="scale", position_x="pos_x")
+        fake.KeyframeProperty = types.SimpleNamespace(uniform_scale="scale", position_x="pos_x", position_y="pos_y")
 
         class FakeDraftFolder:
             def __init__(self, root):
@@ -312,6 +312,23 @@ class DraftLayoutTests(unittest.TestCase):
         self.write_creative_pack()
         with self.assertRaisesRegex(ValueError, "legacy projects"):
             export(self.project, layout="vertical", legacy_screen_copy=SCREEN_COPY)
+
+    def test_vertical_pan_and_focus_keep_window_height_at_both_ends(self):
+        self.write_creative_pack(SCREEN_COPY)
+        save(self.project / "direction.json", {"shots": {
+            "s0001": {"motion": "pan_right"}, "s0002": {"motion": "focus_left"},
+        }})
+        export(self.project, layout="vertical")
+        segments = self.captured["script"].tracks["Images"]
+        self.assertEqual(len(segments), 2)
+        for seg, offsets in zip(segments, ((.052, -.052), (0, .043))):
+            self.assertIsNone(seg.settings["clip_settings"])
+            self.assertEqual([(t, x) for k, t, x in seg.keyframes if k == "pos_x"],
+                             [(0, offsets[0]), (4_999_999, offsets[1])])
+            ys = [(t, y) for k, t, y in seg.keyframes if k == "pos_y"]
+            self.assertEqual([t for t, _ in ys], [0, 4_999_999])
+            for _, y in ys:
+                self.assertAlmostEqual((1 - y) * 1920 / 2, 924)
 
     def test_default_vertical_has_exact_window_and_safely_placed_tracks(self):
         self.write_creative_pack(SCREEN_COPY)

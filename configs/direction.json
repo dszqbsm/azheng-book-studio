@@ -13,11 +13,10 @@
   },
   "images": {"pilot_count": 6, "max_dhash_distance": 5, "event_similarity": 0.86},
   "score": {
-    "家庭悲剧": "低音弦乐、克制钢琴，冲突时让出人声",
-    "历史权谋": "古琴、稀疏低鼓，关键决定前留出安静",
-    "人生命运": "温暖钢琴、大提琴",
-    "乡土文学": "民族乐器、自然环境",
-    "处世古籍": "古琴、箫、轻环境音",
-    "志怪故事": "空灵音色，低沉氛围"
+    "track": "养心安神曲（古琴）",
+    "music_gain_db": -32,
+    "narration_gain_db": 3,
+    "cue_kinds": ["effect"],
+    "reference_sha256": "51fb2334112152b1c3a98d6581926c48ea03bec888e91fbf83f4f633708df623"
   }
 }

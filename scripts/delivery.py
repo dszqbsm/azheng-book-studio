@@ -9,9 +9,34 @@ import time
 import uuid
 
 from core import read, digest, tool
-from direction import settings, timeline
+from direction import PATHS, moves_horizontally, scene_offset_y, settings, timeline
 from draft import verify_legacy_subtitles
 from reading_review import captions
+
+
+def audit_pan_focus(sid, motion, seg, scene_y):
+    """Check serialized image keys, including the zero X at the start of a focus move."""
+    prefix = f"Draft audit: {sid} ({motion})"
+    transform = seg.get("clip", {}).get("transform", {})
+    if any(transform.get(axis) != 0 for axis in ("x", "y")):
+        raise ValueError(f"{prefix}: use neutral static XY and paired position keys")
+    points = PATHS[motion]
+    end = seg["target_timerange"]["duration"] - 1
+    expected = {
+        "KFTypePositionX": [x for _, x in points],
+        "KFTypePositionY": [scene_y, scene_y],
+        "KFTypeScaleX": [scale for scale, _ in points],
+    }
+    for prop, values in expected.items():
+        tracks = [t for t in seg.get("common_keyframes", []) if t.get("property_type") == prop]
+        keys = tracks[0].get("keyframe_list", []) if len(tracks) == 1 else []
+        if [k.get("time_offset") for k in keys] != [0, end]:
+            raise ValueError(f"{prefix}: missing or mistimed {prop} endpoints")
+        for key, value in zip(keys, values):
+            actual = key.get("values")
+            if (key.get("curveType") != "Line" or not isinstance(actual, list) or len(actual) != 1
+                    or type(actual[0]) not in (int, float) or not math.isclose(actual[0], value, abs_tol=1e-7)):
+                raise ValueError(f"{prefix}: incorrect {prop} at {key['time_offset']}")
 
 
 def audit_draft(project, folder=None):
@@ -35,8 +60,12 @@ def audit_draft(project, folder=None):
 
     require(len(tracks)==len(doc["tracks"]), "duplicate track name")
     require("Brand seal" in tracks, "missing seal")
-    if doc["canvas_config"]["height"]>doc["canvas_config"]["width"]:
+    canvas = doc["canvas_config"]
+    vertical = None
+    if canvas["height"] > canvas["width"]:
         require("Vertical frame" in tracks, "missing vertical frame")
+        vertical = read(Path(__file__).resolve().parents[1]/"configs/defaults.json")["vertical"]
+    scene_y = scene_offset_y(vertical, canvas["height"])
     for path in assets.values():
         require(path.resolve().parent == (folder/"materials").resolve()
                 and path.is_file() and path.stat().st_size, f"missing or external {path.name}")
@@ -77,9 +106,13 @@ def audit_draft(project, folder=None):
     plan, _ = settings(project)
     scenes = timeline(board["shots"], plan, opening_end, fps)
     require(len(scenes) == len(images)-int(dynamic), "scene count")
-    for (shot, start, end, _), seg in zip(scenes, images[int(dynamic):]):
+    checked_moves = 0
+    for (shot, start, end, motion), seg in zip(scenes, images[int(dynamic):]):
         require(seg["target_timerange"]=={"start":start,"duration":end-start}, f"cut {shot['id']}")
         match(seg, plan.get("inserts",{}).get(shot["id"],shot["image"]))
+        if motion != "video" and moves_horizontally(motion):
+            audit_pan_focus(shot["id"], motion, seg, scene_y)
+            checked_moves += 1
     if (project/"subtitles/chapter_timeline.json").is_file():
         chapters = read(project/"subtitles/chapter_timeline.json")["chapters"]
         require("Chapter progress" in tracks, "missing chapter progress")
@@ -91,6 +124,7 @@ def audit_draft(project, folder=None):
     return {"folder":str(folder),"files":len(assets), "duration":total/1e6,
             "opening_end":opening_end/1e6,"resume":scenes[0][0]["id"] if scenes else None,
             "tracks":{name:len(rows) for name,rows in tracks.items()},
+            "pan_focus_checked":checked_moves,
             "file_review":"通过","in_app_review":"待剪映内检查"}
 
 

@@ -8,12 +8,13 @@ import subprocess
 import tempfile
 import wave
 
-from core import digest, tool
+from core import digest, read, tool
 
 
 OUTPUT_RATE = 48000
-NARRATION_GAIN_DB = 3
-MUSIC_GAIN_DB = -32
+SCORE = read(Path(__file__).resolve().parents[1] / "configs/direction.json")["score"]
+NARRATION_GAIN_DB = SCORE["narration_gain_db"]
+MUSIC_GAIN_DB = SCORE["music_gain_db"]
 
 
 def run(*command):
@@ -51,33 +52,27 @@ def write_music_loop(source, target, overlap):
 
 
 def cue_layers(plan_file, inputs, frames):
-    """Build a quiet bed envelope and separately timed, licensed local sound clips."""
+    """Mix only timed effects. The same stereo music bed spans the narration."""
     import math
-    from core import read
 
     if plan_file is None:
-        return "", "", [], []
+        return "", [], []
     plan_file = Path(plan_file)
     plan = read(plan_file)
     duration = frames / OUTPUT_RATE
-    envelope, parts, labels, sources = [], [], [], []
+    parts, labels, sources = [], [], []
     for i, cue in enumerate(plan["cues"]):
+        if cue.get("kind") != "effect":
+            raise ValueError(f"Score cue {i}: only effect cues are supported. "
+                             "Remove music and duck cues from the working copy.")
         start, stop = cue["start"], cue["end"]
         fade = cue.get("fade", min(.35, (stop-start)/3))
         gain = cue["gain_db"]
         if (not all(type(v) in (int,float) and math.isfinite(v) for v in (start,stop,fade,gain))
                 or not 0 <= start < stop <= duration or not 0 < fade <= (stop-start)/2):
             raise ValueError(f"Invalid cue range at {i}")
-        if cue["kind"] == "duck":
-            if not -96 <= gain <= 0:
-                raise ValueError("A duck can only attenuate the music")
-            # Piecewise linear ramps on the background bus only.
-            floor = 0 if gain == -96 else 10**(gain/20)
-            shape = f"clip(min((t-{start})/{fade},({stop}-t)/{fade}),0,1)"
-            envelope.append(f"volume='1-(1-{floor})*{shape}':eval=frame")
-            continue
-        if cue["kind"] not in ("music", "effect") or not -96 <= gain <= -12:
-            raise ValueError("Use a music/effect cue with -96 to -12 dB attenuation")
+        if not -96 <= gain <= -12:
+            raise ValueError("Use an effect with -96 to -12 dB attenuation")
         if not str(cue.get("rights") or "").strip():
             raise ValueError("Record the source or license of each sound clip")
         path = (plan_file.parent / cue["file"]).resolve()
@@ -97,7 +92,7 @@ def cue_layers(plan_file, inputs, frames):
                      f"asetpts=PTS-STARTPTS,aformat=channel_layouts=stereo,volume={gain}dB,"
                      f"afade=t=in:d={fade},afade=t=out:st={length-fade}:d={fade},"
                      f"adelay={round(start*OUTPUT_RATE)}S:all=1[cue{i}];")
-    return "".join(parts), "".join(","+v for v in envelope), labels, sources
+    return "".join(parts), labels, sources
 
 
 def render_mix(narration, music, output, *, score=None):
@@ -143,13 +138,13 @@ def render_mix(narration, music, output, *, score=None):
 
         fade_in = min(12000, output_frames // 4)
         fade_out = min(38400, output_frames // 4)
-        effects, envelope, labels, sources = cue_layers(score, music_inputs, output_frames)
+        effects, labels, sources = cue_layers(score, music_inputs, output_frames)
         filters = (
             f"[0:a]aresample={OUTPUT_RATE},volume={NARRATION_GAIN_DB}dB,"
             "pan=stereo|c0=0.7071067812*c0|c1=0.7071067812*c0[voice];"
             + music_prefix
             + f"{music_bus}atrim=end_sample={output_frames},volume={MUSIC_GAIN_DB}dB,"
-            f"afade=t=in:ns={fade_in},afade=t=out:ss={output_frames-fade_out}:ns={fade_out}{envelope}[music];"
+            f"afade=t=in:ns={fade_in},afade=t=out:ss={output_frames-fade_out}:ns={fade_out}[music];"
             + effects + "[voice][music]" + "".join(labels)
             + f"amix=inputs={2+len(labels)}:duration=first:normalize=0[out]"
         )
@@ -166,10 +161,12 @@ def render_mix(narration, music, output, *, score=None):
             raise ValueError("Delivery mix clips; verify the narration levels before delivery")
         staged.rename(output)
 
+    music_hash = digest(music)
     return {
         "file": str(output), "sha256": digest(output),
         "narration": str(narration), "narration_sha256": digest(narration),
-        "music": str(music), "music_sha256": digest(music),
+        "music": str(music), "music_sha256": music_hash,
+        "music_reference_match": music_hash == SCORE["reference_sha256"],
         "duration": output_frames / OUTPUT_RATE, "channels": 2, "sample_rate": OUTPUT_RATE,
         "narration_gain_db": NARRATION_GAIN_DB, "music_gain_db": MUSIC_GAIN_DB,
         "music_crossfade_seconds": overlap / OUTPUT_RATE,

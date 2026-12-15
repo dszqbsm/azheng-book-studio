@@ -35,6 +35,7 @@ class DeliveryMixTest(unittest.TestCase):
             write_tones(voice, 4, (260,))
             write_tones(music, 2, (360, 480))
             result = render_mix(voice, music, delivery)
+            self.assertFalse(result["music_reference_match"])
             self.assertEqual((result["narration_gain_db"], result["music_gain_db"]), (3, -32))
             self.assertEqual(result["duration"], 4)
             self.assertGreater(result["music_crossfade_seconds"], 0)

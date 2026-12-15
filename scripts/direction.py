@@ -123,15 +123,31 @@ def timeline(shots, plan, opening_end, fps):
     return [(s, start, end, motions[s["id"]]) for s, start, end in visible]
 
 
-def apply_camera(d, segment, name, duration):
+def moves_horizontally(name):
+    return any(offset != 0 for _, offset in PATHS[name])
+
+
+def scene_offset_y(vertical, height):
+    """Center of the story window, in half-canvas units above the canvas center."""
+    if not vertical:
+        return 0.0
+    return 1 - (2 * vertical["scene_top"] + vertical["scene_height"]) / height
+
+
+def apply_camera(d, segment, name, duration, *, scene_y=0.0):
     points = PATHS[name]
+    animate_position = moves_horizontally(name)
     last = duration - 1
     # Let the final still settle without extending the narration or chapter bar.
     stop = last - min(1_200_000, last // 4) if name == "ending" else last
     for (scale, offset), time in zip(points, (0, stop)):
         segment.add_keyframe(d.KeyframeProperty.uniform_scale, time, scale)
-        if offset:
+        if animate_position:
+            # Jianying evaluates position as a pair. An X-only track with a
+            # nonzero static Y can alternate between +Y and -Y during export.
+            # Write both axes at both times, including a focus move's zero X.
             segment.add_keyframe(d.KeyframeProperty.position_x, time, offset)
+            segment.add_keyframe(d.KeyframeProperty.position_y, time, scene_y)
     if name == "ending":
         segment.add_keyframe(d.KeyframeProperty.uniform_scale, last, points[-1][0])
         segment.add_keyframe(d.KeyframeProperty.alpha, stop, 1.0)
@@ -144,7 +160,7 @@ def report(project):
     bible = read(bible) if bible.is_file() else {}
     config = read(CONFIG)
     result = {"direction": plan, "background": colors, "themes": list(config["palettes"]),
-              "score_options": config["score"], "roles": bible.get("roles", []),
+              "score": config["score"], "roles": bible.get("roles", []),
               "continuity": bible.get("continuity_notes", [])}
     board = project / "storyboard.json"
     if not board.exists():

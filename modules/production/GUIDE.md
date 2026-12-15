@@ -11,21 +11,21 @@
 3. 样本文件是数组，每项含 voice_id、speed、hanzi、seconds。只选同音色同语速的实测值，按每分钟汉字数的中位数估计，无匹配值暂用 300。已核对的完整送配元数据可在 STORY_PROJECT.json 的 voice_metadata 指向，生成 actual_sample 后确认无补录、截短或加速再加入本地样本。封面档位始终用 `runtime-label` 实测。
 4. 送配范围和费用确认后才能执行 [付费配音](../voice/GUIDE.md)。音色、速度、纯旁白母带与古琴基准混音沿用原配置。试音、验收、续跑和重绘均不触发重复付费。
 
-### 配乐和局部声音
+### 固定配乐与局部音效
 
-`direction PROJECT` 列出六类题材的音乐方向。先听人声，再选有来源记录的本地音乐。可在本地素材目录按题材维护文件路径、情绪、可用区间、授权依据与适用范围。没有合适素材时保留原声方案。不要联网搜录、购买或自动换曲。
+`direction PROJECT` 的 `score` 列出各合集共用的配乐设置。全程使用立体声《养心安神曲（古琴）》−32 dB，旁白居中 +3 dB。长度不足时对同曲做交叉淡化循环。保留整期首尾的短淡入淡出，章节、冲突、高潮和结尾都不换曲、不压低或撤掉底乐。
 
-需要局部变化时给 `mix-voice PROJECT --input 旁白.wav --music 古琴.wav --output PROJECT/audio/混音_v02.wav` 加 `--score PROJECT/audio/score.json`。示例中的素材仅说明字段，使用前换成本期已核实的素材和授权记录。
+用 `mix-voice PROJECT --input 旁白.wav --music "养心安神曲（古琴）_立体声.wav" --output PROJECT/audio/混音_v02.wav` 混音。需要环境声或器物声时加 `--score PROJECT/audio/score.json`。下例使用一段雨声，制作时填入实际文件和来源记录。
 
 ```json
 {"cues":[
-  {"kind":"duck","start":3,"end":9,"fade":0.5,"gain_db":-18},
-  {"kind":"music","file":"strings.wav","rights":"本地授权记录编号","start":3,"end":9,"fade":0.5,"offset":2,"gain_db":-34},
-  {"kind":"effect","file":"rain.wav","rights":"自录素材编号","start":7,"end":9,"fade":0.2,"gain_db":-32}
+  {"kind":"effect","file":"rain.wav","rights":"自录素材编号","start":7,"end":9,"fade":0.2,"offset":0,"gain_db":-32}
 ]}
 ```
 
-时间单位为秒，文件相对 score.json。duck 只衰减底乐，−96 dB 在稳定段静音。music 与 effect 从指定 offset 取材并淡入淡出，衰减范围 −96 至 −12 dB。转场时与 duck 两端对齐。环境声只落在有叙事作用的动作上，避免与开场独立声轨重复。检查峰值、实际听感和母带等长后，登记最终混音，用户试听通过再转录。
+时间单位为秒，文件相对 score.json。`offset`、淡入淡出和 −96 至 −12 dB 增益只作用于该音效。避免与开场独立声轨重复。旧表含 `music` 或 `duck` 时，混音会报出条目索引。保留旧版，在副本中仅保留 `effect`，检查其来源及听感后再混音。
+
+对照[配音指南](../voice/GUIDE.md)核验音源、峰值及母带等长，抽听循环接点和音效前后。登记最终混音，用户试听通过再转录。
 
 ## 2. 对齐、手机阅读与章节
 
@@ -95,10 +95,12 @@ Agent 读全稿，为本书选一个核心情绪、一组主色、一种主光�
 
 ## 6. 总装、发布与复盘
 
+横移及偏移推进的静态位置归零，起止两端同步写入 X、Y 位置和缩放。Y 固定在本版式的故事窗口中心。发现跳动时检查同类镜头，保留原来的可编辑运镜。详见[横移和偏移验收](../video-editing/GUIDE.md#横移和偏移验收)。
+
 | 操作 | 交付前检查 |
 | --- | --- |
 | `draft PROJECT` | 默认 9:16。帧边界一致，动态开场后接回正确镜头。仅用户明确要求纯静帧开场时用 --static-opening。 |
-| `draft-audit PROJECT [--input 草稿目录]` | 按 [剪辑指南](../video-editing/GUIDE.md) 核对素材、轨道连续性、开场回接、章条、字幕与唯一旁白。 |
+| `draft-audit PROJECT [--input 草稿目录]` | 核对素材、轨道连续性、开场回接、章条、字幕与唯一旁白。核对 `pan_focus_checked` 与 `direction` 中横移和偏移镜头的总数。 |
 | `install-draft PROJECT --output 剪映草稿库下的新目录` | 只复制到新目录，生成独立 ID、修正素材路径并重验。不覆盖旧草稿、不改库索引。文件核验与剪映内可见性和实际播放分开报告。 |
 | `video-qc PROJECT --input 实际导出.mp4 --output 成片核验.json` | 有实际整片导出文件时执行。全片解码，检查长度、音画起点、音轨、真峰值、黑帧、长静止和静音。对照记录抽看片头、章节切换、尾镜和可疑区间。叙事停顿须人工判断。没有成片时标注未验。 |
 | `publish-kit PROJECT --input PROJECT/publishing/package_v02.json --output 新目录` | 先按 [发布指南](../publishing/GUIDE.md) 校验封面及文案。输出离线 HTML、TXT、Markdown、两张原封面和同名 ZIP。校验压缩包，保留发布包来源、封面与 ZIP 摘要，不上传。 |
@@ -110,4 +112,4 @@ Agent 读全稿，为本书选一个核心情绪、一组主色、一种主光�
 
 dashboard 的 ready 表示已登记的文件和依赖摘要一致，present 表示只发现文件，validated 表示发布包通过当前结构校验。stale 时先看 changed 列出的变化，沿上游到下游复核，保留可复用素材。paused 时优先恢复本次已确认的队列。用 `status PROJECT` 查全部摘要，用 `image-audit PROJECT` 查图像细节。面板给出的下一步是建议，不能代替试听、目视验收、费用确认或发布授权。
 
-通用阈值、片框颜色和配乐方向见 [direction.json](../../configs/direction.json)。每期方案、证据、采用记录和运营指标保存在本期目录。
+通用阈值、片框颜色和固定配乐设置见 [direction.json](../../configs/direction.json)。每期方案、证据、采用记录和运营指标保存在本期目录。

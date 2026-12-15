@@ -24,7 +24,7 @@ description: 阿正读人间多媒体执行工坊（v2.2），接收外部定稿
    - `PY scripts/studio.py check-creative PROJECT --input creative_pack.json`
    - 必须在调用付费配音前通过 `check-creative`，一次性校验四平台标题字数、5 个清醒标签（禁止 `#听书助眠` `#睡前听书` 等黑名单标签）、3 个核心合集（`文学人间` / `正史权谋` / `处世古籍`）、≤12 字章节名、置顶评论，以及每一章 `anchor_sentence` 是否按顺序真实存在于 `script.md` 中。
 2. **配音与立体声混音（1 次人工试听卡点）**
-   - 先运行 `voice-plan PROJECT`，检查竖屏三行文字、读音和同音色语速估时。保留已确认的长稿。配乐按本书情绪选择，可用 `mix-voice --score` 安排已授权的局部声效与底乐起伏。
+   - 先运行 `voice-plan PROJECT`，检查竖屏三行文字、读音和同音色语速估时。保留已确认的长稿。所有题材全程固定使用《养心安神曲（古琴）》，不按章节或情绪换曲、压低或撤掉底乐。`--score` 只编排有来源记录的环境声和器物声。核对混音报告的 `music_reference_match`，如有差异先查明音源。
    - **取消 0 秒口播报题与默认章标题朗读**：口播从正文第 1 句直接进入核心动作或现实处境，不再在 00:00 念“N分钟听完《书名》”，也不再在章间强制念“第 X 章”并插 0.500 秒静音（`configs/voice.json` 默认 `"speak_chapter_headings": false`）。`studio.py runtime-label` 仅用于封面分钟档与标题核对，彻底避免跨档位补录开头。
    - 默认使用豆包 3.0 悠悠君子、1.12 倍语速及两条固定讲述指令。确认范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`，入口在付费前重新校验交接包和送配稿。
    - 混音：`mix-voice` 将居中旁白 `+3 dB` 与立体声《养心安神曲（古琴）》`−32 dB` 渲染为等长 48 kHz 16 位双声道 WAV；登记为 `audio PROJECT --input 完整版配音.wav`。详见 [配音指南](modules/voice/GUIDE.md)。
@@ -44,7 +44,8 @@ description: 阿正读人间多媒体执行工坊（v2.2），接收外部定稿
 6. **剪映草稿与发布包总装**
    - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。按动作选推拉、横移、偏向主体或静止，尾镜收住淡暗。高潮或结尾可选用已确认的等长纯画面插入镜头。用户明确选择纯静帧时加 `--static-opening`。竖屏使用对称框架（默认暖棕，可随作品选色）、紧贴章节条上沿与视频下沿的两条 4 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
    - 竖屏章节条按各章实际宽度排一至两行。需要第三行时优先省去「结语：」等前缀。仍然放不下时，Agent 在本期 `book.json` 的 `vertical_chapter_labels` 中补充短名并重新导出，核验最窄章和末章。保留原章名、时间轴和发布文案。
-   - 用 `draft-audit PROJECT` 验收，自包含安装用 `install-draft PROJECT --output 草稿库下的新目录`。不覆盖旧版，文件校验与剪映内预览分开说明。
+   - 保留横移和偏移推进的原生运镜。静态位置归零，起点和终点同步写 X、Y，固定画面纵向中心。发现抖动时检查相邻帧和坐标，修复后保留原方向、幅度和时长。
+   - 用 `draft-audit PROJECT` 核对 `pan_focus_checked` 与运镜方案，验收后用 `install-draft PROJECT --output 草稿库下的新目录` 安装。不覆盖旧版，文件校验与剪映内预览分开说明。
    - 准备发布包 `PROJECT/publishing/package_v01.json`，用 `"creative_pack": "creative_pack.json"` 继承只读文案。先用 `publishing.py --cover-review` 生成对照图，目视检查后再组装发布包。
      `PY /技能绝对路径/scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`
    - 一次性交付包含四平台标题、一句话简介、5 个清醒标签、真实时间戳章节、合集建议、置顶导流评论与两张封面的完整发布包。不自动上传或发布。见 [发布指南](modules/publishing/GUIDE.md)。
@@ -60,7 +61,7 @@ description: 阿正读人间多媒体执行工坊（v2.2），接收外部定稿
 - `script --input script.md`：检查字数、重复句并登记定稿。
 - `check-creative --input creative_pack.json`：校验上游交接包（标题、5 清醒标签、合集、章名、置顶评论及锚点句存在性）并落盘同步 `book.json`。
 - `voice --input 完整送配稿 --paid-authorized`：豆包 3.0 同会话连读（默认剥离章标题）。
-- `mix-voice --input 纯旁白.wav --music 古琴素材.wav --output PROJECT/audio/完整版配音.wav`：渲染双声道完整混音。
+- `mix-voice --input 纯旁白.wav --music "养心安神曲（古琴）_立体声.wav" --output PROJECT/audio/完整版配音.wav` 渲染双声道完整混音。
 - `audio --input 完整版配音.wav`：完整解码校验并登记最终音频。
 - `chapter-timeline --input reviewed_tokens.json` 依据复核词元生成剪映与发布共用的章节表。
 - `runtime-label [--seconds 秒数]`：按实测时长计算封面与标题分钟档位。

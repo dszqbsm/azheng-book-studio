@@ -40,9 +40,12 @@
 | 配乐 | 《养心安神曲（古琴）》保留原音源立体声，混音增益 **−32 dB** |
 | 交付 | **48 kHz、16 位双声道 PCM WAV**，与纯旁白母带等长 |
 
-运行 `PY scripts/studio.py mix-voice PROJECT --input 纯旁白.wav --music 古琴立体声素材.wav --output PROJECT/audio/完整版配音.wav` 生成试听与剪映共用的完整混音，并用 `studio.py audio PROJECT --input PROJECT/audio/完整版配音.wav` 登记。
+运行 `PY scripts/studio.py mix-voice PROJECT --input 纯旁白.wav --music "养心安神曲（古琴）_立体声.wav" --output PROJECT/audio/完整版配音.wav` 生成试听与剪映共用的完整混音。音源保存在本地，路径可按本机调整。
 
-古琴是默认底乐。需要时按本书情绪选用有授权记录的素材，用 `mix-voice --score` 安排底乐压低、局部换曲或短环境声，核对声源、衔接、等长和峰值。保留纯旁白，避免与开场独立环境声重复。
+1. 每个题材都用同一首《养心安神曲（古琴）》。全程固定 −32 dB，保留立体声和整期首尾淡入淡出，长度不足时同曲交叉淡化循环。章节和情绪变化不触发换曲、降音或静音。
+2. 可用 `--score` 叠加有来源记录的短音效，例如雨声、窗扣或瓷碗声。仅接受 `effect`。音效只调整自身增益，避免与开场独立环境声重复。见[音效表示例](../production/GUIDE.md#固定配乐与局部音效)。
+3. 混音报告的 `music_reference_match` 比较输入文件与[参考音源摘要](../../configs/direction.json)。文件改名不影响匹配。若为 `false`，先核对是否为同曲的另一份立体声编码，不能仅凭文件名判断。音源不符时换回已确认音源重混。
+4. 确认声道、增益、峰值、时长与循环接点后，用 `studio.py audio PROJECT --input PROJECT/audio/完整版配音.wav` 登记。保留纯旁白母带和音效来源记录。
 
 ## 局部补录
 

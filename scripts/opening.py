@@ -7,7 +7,7 @@ import subprocess
 import uuid
 import wave
 
-from core import digest, images, read, record, save, status, tool
+from core import digest, images, is_literary, read, record, save, status, tool
 from subtitles import clean_cues
 
 PLAN = "opening/plan.json"
@@ -55,7 +55,8 @@ def prepare(project, source):
             raise ValueError("Opening script/audio version mismatch")
     if board.get("captions_sha256", inputs[CAPTIONS]) != inputs[CAPTIONS]:
         raise ValueError("Storyboard captions have changed")
-    if any(not meta["valid"] for stage, meta in status(p)["artifacts"].items()
+    artifacts = status(p)["artifacts"]
+    if any(not meta["valid"] for stage, meta in artifacts.items()
            if stage in {"script", "audio", "captions", "storyboard"}):
         raise ValueError("Stale opening inputs; check studio.py status")
 
@@ -102,6 +103,19 @@ def prepare(project, source):
     if start != end:
         raise ValueError("Planned clips must cover the entire selected opening")
 
+    data = dict(schema=1, end_cue=index, end=end, reason=reason, resume_shot=resume,
+                last_line=cues[index-1]["text"], next_line=cues[index]["text"], clips=plan)
+    literary = is_literary(p)
+    entry = artifacts.get("opening_plan", {})
+    if literary and entry.get("valid") and entry["inputs"] == inputs:
+        old = read(p / PLAN)
+        if old.get("archive_sha256") and all(old.get(k) == v for k,v in data.items()):
+            bundle = _inside(p, old["bundle"])
+            archive = bundle.with_suffix(".zip")
+            if bundle.is_dir() and archive.is_file() and digest(archive) == old["archive_sha256"]:
+                return dict(end=end, resume_shot=resume, bundle=str(bundle), zip=str(archive),
+                            next_step=next_step(p), reused=True)
+
     bundle = _inside(p, "opening/gemini_" + uuid.uuid4().hex[:10])
     bundle.mkdir(parents=True)
     guide = [f"开场 0–{end:g} 秒，随后接 {resume}。{reason}",
@@ -124,9 +138,9 @@ def prepare(project, source):
     guide.append(f"恢复静帧时的下一句　{cues[index]['text']}")
     (bundle / "剪辑对位.txt").write_text("\n".join(guide), encoding="utf-8")
     archive = shutil.make_archive(str(bundle), "zip", bundle.parent, bundle.name)
-    data = dict(schema=1, end_cue=index, end=end, reason=reason, resume_shot=resume,
-                last_line=cues[index-1]["text"], next_line=cues[index]["text"],
-                clips=plan, bundle=bundle.relative_to(p).as_posix())
+    data["bundle"] = bundle.relative_to(p).as_posix()
+    if literary:
+        data["archive_sha256"] = digest(archive)
     save(p / PLAN, data)
     record(p, "opening_plan", p / PLAN, inputs)
     return dict(end=end, resume_shot=resume, bundle=str(bundle), zip=archive, next_step="opening-video")

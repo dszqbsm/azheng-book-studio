@@ -42,6 +42,26 @@ class WorkflowTests(unittest.TestCase):
         record(self.p,"storyboard",self.p/"storyboard.json",{})
         return rows
 
+    def test_literary_review_after_all_shots_and_once_per_version(self):
+        from studio import concise_result
+        self.board()
+        save(self.p/"creative_pack.json", {"book":{"collection":"文学人间"}})
+        for stage in ("script","captions","chapter_timeline","opening_plan"):
+            record(self.p,stage,self.p/"script.md",{})
+        work = inventory(self.p)
+        self.assertNotIn("checkpoint", dashboard(self.p))
+        self.assertNotIn("shots", concise_result("image-audit",work))
+        self.assertEqual(concise_result("queue", queue(self.p))["worklist"], "images/worklist.json")
+        work["counts"]={"approved":work["total"]}
+        with patch("art_review.inventory", return_value=work):
+            step=dashboard(self.p)
+            self.assertEqual(step["next_step"],step["checkpoint"])
+            save(self.p/"STORY_PROJECT.json",{"images_checked_by_user":digest(self.p/"storyboard.json")})
+            self.assertEqual(dashboard(self.p)["next_step"],"opening-review / opening-video")
+            save(self.p/"STORY_PROJECT.json",{})
+            save(self.p/"creative_pack.json",{"book":{"collection":"正史权谋"}})
+            self.assertNotIn("checkpoint",dashboard(self.p))
+
     def test_camera_respects_timing_and_never_reveals_edge(self):
         shots=self.board()
         shots[2].update(end=10,start=4)

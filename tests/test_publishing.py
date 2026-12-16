@@ -183,6 +183,16 @@ class PublishingTests(unittest.TestCase):
             }
             save(pkg, package)
 
+            from release_kit import kit
+            from zipfile import ZipFile
+            release = kit(project, pkg, project / "publishing/发布包")
+            with ZipFile(release["archive"]) as archive:
+                self.assertEqual(set(archive.namelist()), {"复制文案.txt","发布文案.html","cover_3x4.png","cover_4x3.png"})
+                for name in ("复制文案.txt","发布文案.html"):
+                    text = archive.read(name).decode("utf-8-sig")
+                    self.assertIn("建议接着听《茶馆》", text)
+                    self.assertIn("拆解普通人家庭里的责任分配", text)
+                    self.assertIn("01:35 最懂事的老小", text)
             md = render_package(pkg)
             self.assertIn('## 置顶评论（导流旧作）', md)
             self.assertIn('建议接着听《茶馆》', md)

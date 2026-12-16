@@ -16,6 +16,10 @@ def digest(p):
   for chunk in iter(lambda:src.read(1024*1024),b""): h.update(chunk)
  return h.hexdigest()
 def read(p): return json.loads(Path(p).read_text(encoding="utf-8-sig"))
+def is_literary(p):
+ pack=Path(p)/"creative_pack.json"
+ return pack.is_file() and read(pack).get("book",{}).get("collection")=="文学人间"
+
 def save(p,data):
  p=Path(p);p.parent.mkdir(parents=True,exist_ok=True)
  if p.exists():

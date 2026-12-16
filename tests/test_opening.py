@@ -90,6 +90,20 @@ class OpeningTests(unittest.TestCase):
             self.prepare()
 
     @patch("opening._validate_video")
+    def test_literary_reuses_current_package_without_invalidating_edit(self, probe):
+        save(self.p / "creative_pack.json", {"book":{"collection":"文学人间"}})
+        first = self.prepare()
+        register(self.p, self.source)
+        again = self.prepare()
+        self.assertEqual(again["zip"], first["zip"])
+        self.assertEqual(again["next_step"], "draft")
+        Path(first["zip"]).write_bytes(b"invalid")
+        changed = self.prepare()
+        self.assertNotEqual(first["zip"], changed["zip"])
+        self.spec["clips"][0]["beats"][0] = "抬头"
+        self.assertNotEqual(self.prepare()["zip"], changed["zip"])
+
+    @patch("opening._validate_video")
     def test_edit_is_versioned_and_invalidates_on_replan_or_media_change(self, probe):
         with self.assertRaisesRegex(ValueError, "opening-plan"):
             register(self.p, self.source)

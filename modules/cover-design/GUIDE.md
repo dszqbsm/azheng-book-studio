@@ -24,7 +24,7 @@ PY scripts/studio.py runtime-label PROJECT
 ## 3. 原尺寸与信息流复核
 
 - 打开两张成图，逐字核对书名、副字、标点和实测分钟档。对照正文与人物参考检查年代、脸、手指、左右手、腿脚、重心、视线和道具接触。核对边缘无意外裁切。
-- 按[发布指南](../publishing/GUIDE.md)准备 `package_v01.json`，指向两张成图。用下面的命令生成独立对照图。版本号与本期文件一致。
+- 按[发布指南](../publishing/GUIDE.md)准备 `package_v01.json`，指向两张成图。文学人间直接缩小查看原图，省去对照文件。其他合集用下面的命令生成独立对照图。版本号与本期文件一致。
 
 ```bash
 PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --output PROJECT/cover/review_v01.png
@@ -34,4 +34,4 @@ PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --ou
 
 ## 4. 记录与交付
 
-在 `cover/brief.json` 记录 `style_id`（`azheng-story-led`）、场景与情绪、三组原文、参考来源、两版实际提示词、成图路径、对照图及复核结果。已有版本另存，如 `brief_v02.json`。验收后把两张原尺寸成图交给发布包，随包给用户预览。对照图仅用于检查，保留旧版文件。
+在 `cover/brief.json` 记录 `style_id`（`azheng-story-led`）、场景与情绪、三组原文、参考来源、两版实际提示词、成图路径及复核结果。已有版本另存，如 `brief_v02.json`。验收后把两张原尺寸成图交给发布包，随包交付。对照图仅用于检查，保留旧版文件。

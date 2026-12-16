@@ -55,13 +55,19 @@ def kit(project, manifest, target):
     items = [(t["platform"],t["title"]) for t in titles]
     items += [("简介",data["description"]), ("标签"," ".join(data["tags"])), ("章节时间",chapters),
               ("置顶评论",data["pinned_comment"]), ("合集",data["collection"]["name"])]
+    literary = data["collection"]["name"] == "文学人间"
+    if literary:
+        collection = data["collection"]
+        action = {"existing":"建议归入已有合集", "create":"建议新建合集",
+                  "suggest_create":"建议新建（尚未核对已有合集）"}[collection["action"]]
+        items.append(("合集建议", "\n".join((action, collection["description"], collection["reason"]))))
     archive = target.parent/(target.name+".zip")
     if archive.exists() or target.exists() or not target.parent.is_dir():
         raise ValueError("Choose a new folder and ZIP name under an existing parent")
     with TemporaryDirectory(dir=target.parent) as temp:
         folder = Path(temp)/"files"
         folder.mkdir()
-        md = render_package(manifest)
+        md = None if literary else render_package(manifest)
         names = {}
         for ratio, src in covers.items():
             file = "cover_"+ratio.replace(":","x")+src.suffix.lower()
@@ -69,8 +75,10 @@ def kit(project, manifest, target):
                 raise ValueError("Use a PNG, JPEG or WebP cover")
             shutil.copyfile(src,folder/file)
             names[ratio] = file
-            md = md.replace(src.as_posix(),file)
-        (folder/"发布包.md").write_text(md,encoding="utf8")
+            if md is not None:
+                md = md.replace(src.as_posix(),file)
+        if md is not None:
+            (folder/"发布包.md").write_text(md,encoding="utf8")
         (folder/"复制文案.txt").write_text("\n\n".join(k+"\n"+v for k,v in items),encoding="utf-8-sig")
         items.insert(6,("简介和标签",data["description"]+"\n\n"+" ".join(data["tags"])))
         (folder/"发布文案.html").write_text(offline_page(title,items,names),encoding="utf8")

@@ -122,12 +122,40 @@ def generate_voice(project, source, paid_authorized, repair=False):
     return str(out)
 
 
+def concise_result(command, result):
+    """Keep full working data on disk and surface actionable results in the CLI."""
+    if command in ("image-bind", "queue"):
+        return {"pending_jobs": len(result), "worklist": "images/worklist.json",
+                "next_shots": [job["id"] for job in result[:8]]}
+    if not isinstance(result, dict) or "report" in result:
+        return result
+    if command in ("storyboard", "images"):
+        summary = {"shots": len(result["shots"]), "storyboard": "storyboard.json",
+                   "duration": result["duration"]}
+        if command == "images":
+            summary.update(folder="images", next_step=result["next_step"])
+        return summary
+    if command == "image-audit":
+        return {k: v for k, v in result.items() if k not in ("shots", "checks", "next_shots")} | {
+            "next_shots": result["next_shots"][:8], "worklist": "images/worklist.json"}
+    if command == "asr":
+        return {k: v for k, v in result.items() if k != "chunks"} | {"chunk_count": len(result["chunks"])}
+    if command == "direction":
+        return {k: v for k, v in result.items() if k != "motions"}
+    if command == "caption-audit":
+        return {"total": result["total"], "counts": result["counts"], "proposed": result["proposed"],
+                "review_count": len(result["review"]), "differences": len(result["asr_differences"]),
+                "details": "--full"}
+    return result
+
+
 def main():
  ap=argparse.ArgumentParser(description="阿正讲书工坊 v2.2 · 命令示例见 modules/production/GUIDE.md")
  ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","opening-plan","opening-video","draft","doctor","voice","asr","runtime-label",*COMMANDS]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=27);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
  ap.add_argument("--ambience",type=Path,help="Optional isolated effects WAV for opening-video")
  ap.add_argument("--static-opening",action="store_true",help="Explicitly export a still-only draft this time")
  ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
+ ap.add_argument("--full", action="store_true", help="Print full working data instead of the literary project summary")
  ap.add_argument("--layout", choices=("horizontal","vertical"),
                  help="Override the configured draft layout (vertical by default)")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
@@ -208,6 +236,8 @@ def main():
   chunks=raw.get("chunks",[raw]) if isinstance(raw,dict) else raw
   result={"raw":name+".json","audio_sha256":a["sha256"],"script_sha256":digest(p/"script.md"),"chunks":chunks}
   save(p/"subtitles"/(name+"_evidence.json"),result)
+ if not args.full and c in ("storyboard","images","image-audit","image-bind","queue","asr","direction","caption-audit") and is_literary(p):
+  result=concise_result(c,result)
  print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__":
  try: main()

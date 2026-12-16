@@ -14,6 +14,10 @@ description: 阿正读人间多媒体执行工坊（v2.2），接收外部定稿
 - **严禁擅自改写文字**：Codex/Agent 不得私自修改 `script.md` 正文，也不得改写 `creative_pack.json` 中的标题、简介、标签、封面副字、章名或置顶评论。若前置校验发现超字数、黑名单标签、合集不合规或锚点句缺失，**立刻报错打回给用户/Gemini 修正，禁止替用户重写**。
 - 上游需要提示词时使用 [Gemini 双文件交接模板](references/gemini-writing-prompt-v1.md)。按 [写作指南](modules/book-writing/GUIDE.md) 入库确认稿件。
 
+## 文学人间的两个检查点
+
+交接包的 `book.collection` 为「文学人间」时优先执行[精简流程](modules/production/GUIDE.md#文学人间)。用户第一次看全部分镜原图，第二次看已安装的剪映草稿和发布包。需要用户在 Gemini 生成开场时并入第一次交接。试片、混音、字幕、封面和开场由助手内部核验。缺少必要输入或费用授权才单独提出。其他合集沿用原有流程。
+
 ## 端到端标准执行流
 
 所有命令使用本技能 `scripts/studio.py` 的绝对路径；工作目录 `PROJECT` 必须在源码目录外；使用已配置媒体 Python。
@@ -23,36 +27,36 @@ description: 阿正读人间多媒体执行工坊（v2.2），接收外部定稿
    - `PY scripts/studio.py script PROJECT --input script.md`
    - `PY scripts/studio.py check-creative PROJECT --input creative_pack.json`
    - 必须在调用付费配音前通过 `check-creative`，一次性校验四平台标题字数、5 个清醒标签（禁止 `#听书助眠` `#睡前听书` 等黑名单标签）、3 个核心合集（`文学人间` / `正史权谋` / `处世古籍`）、≤12 字章节名、置顶评论，以及每一章 `anchor_sentence` 是否按顺序真实存在于 `script.md` 中。
-2. **配音与立体声混音（1 次人工试听卡点）**
+2. **配音与立体声混音**
    - 先运行 `voice-plan PROJECT`，检查竖屏三行文字、读音和同音色语速估时。保留已确认的长稿。所有题材全程固定使用《养心安神曲（古琴）》，不按章节或情绪换曲、压低或撤掉底乐。`--score` 只编排有来源记录的环境声和器物声。核对混音报告的 `music_reference_match`，如有差异先查明音源。
    - **取消 0 秒口播报题与默认章标题朗读**：口播从正文第 1 句直接进入核心动作或现实处境，不再在 00:00 念“N分钟听完《书名》”，也不再在章间强制念“第 X 章”并插 0.500 秒静音（`configs/voice.json` 默认 `"speak_chapter_headings": false`）。`studio.py runtime-label` 仅用于封面分钟档与标题核对，彻底避免跨档位补录开头。
    - 默认使用豆包 3.0 悠悠君子、1.12 倍语速及两条固定讲述指令。确认范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`，入口在付费前重新校验交接包和送配稿。
    - 混音：`mix-voice` 将居中旁白 `+3 dB` 与立体声《养心安神曲（古琴）》`−32 dB` 渲染为等长 48 kHz 16 位双声道 WAV；登记为 `audio PROJECT --input 完整版配音.wav`。详见 [配音指南](modules/voice/GUIDE.md)。
 3. **本地转录、短句字幕与章节锚点对齐**
-   - 用户确认最终音频无误后，执行 `asr` 调用本地 Coli（sensevoice）保存原始 JSON。
+   - 文学人间由助手核验最终混音后直接转录，其他合集等用户试听通过。随后执行 `asr` 调用本地 Coli（sensevoice）保存原始 JSON。
    - Agent 对照同版本 `script.md` 校字（不改文稿措辞），使用 `scripts/subtitles.py` 的 `caption_boundaries` 按句末、逗号、分号、冒号、顿号和破折号拆分短句，用 `caption-align` 查差异和待核听的断点，用 `caption-register` 登记复核结果。再跑 `caption-audit` 和 `voice-plan` 查手机可读性和读音位置，只用 `caption-apply` 采用已核实的建议。
    - Agent 复核真实词元并保存证据，使用 `chapter-timeline PROJECT --input PROJECT/subtitles/reviewed_tokens.json` 定位 `anchor_sentence`。剪映和发布包共用生成的 `subtitles/chapter_timeline.json`，开场固定 `00:00`，其余从各章实际起读词元取时。详见 [对齐指南](modules/audio-alignment/GUIDE.md)。
 4. **分镜与配图**
    - 先确定本期画风，在 direction.json 写下色彩、光线、意象和首尾动作，在角色表记录年龄、造型与参考镜。先写每镜新增事件，再用 cut_after 标记真实切点。用 `direction PROJECT` 查景别、长镜和运镜。以动作为主，穿插反应、物件和空镜。
    - `storyboard PROJECT --input cues.json --style 画风` 按真实 cue 边界动态聚合；每镜必须带来可辨认的新画面信息，禁止跨镜复用同一成图；记录 `research/visual-bible.json`。
-   - 实际生图前请用户选择 `codex` 或 `devpool`（已确认或续跑时直接复用），用 `image-backend PROJECT --backend codex|devpool` 登记。分镜默认 16:9 横图。见 [生图指南](modules/image-generation/GUIDE.md)。
+   - 文学人间新项目默认 Codex 内置生图，其他合集实际生图前请用户选择 `codex` 或 `devpool`（已确认或续跑时直接复用），用 `image-backend PROJECT --backend codex|devpool` 登记。分镜默认 16:9 横图。见 [生图指南](modules/image-generation/GUIDE.md)。
    - 先用 `queue PROJECT` 排代表性试片，默认 6 镜。依次 `image-bind` 和 `image-audit`，逐张看手脚、身体、互动、造型连续性与叙事信息。按 worklist 续跑，全片查重复和疑似近似镜。成图回填后执行 `images PROJECT`，通过后默认进入动态开场。只要求配图或指定试图数量时遵从用户范围。
 5. **动态开场与双比例封面**
    - Agent 阅读开场文稿和已校正的字幕，找到第一场完整动作结束、转入解说或下一场的位置。时长随语义和真实配音确定，通常十几秒或二十几秒。按[动态开场指南](modules/opening-video/GUIDE.md) 编写方案、补关键图，用 `opening-plan PROJECT --input PROJECT/opening/brief.json` 生成逐组参考图、逐秒提示词与 ZIP。
-   - Gemini 每次按 10 秒素材规划，按需分组，同一人物的连续表演尽量放在一次生成中。交付给用户分组生成，回传后 Agent 用 `opening-review` 核对来源、可用区间和切点，复看前三秒和跨组表演，验片剪辑，附原混音和转回静帧的预览。以 `opening-video PROJECT --input 纯画面.mp4 [--ambience 独立环境声.wav]` 登记成片。待回传时可先完成封面。
+   - Gemini 每次按 10 秒素材规划，按需分组，同一人物的连续表演尽量放在一次生成中。交付给用户分组生成，回传后 Agent 用 `opening-review` 核对来源、可用区间和切点，复看前三秒和跨组表演，验片剪辑并核对原混音和静帧衔接。文学人间省去预览文件。以 `opening-video PROJECT --input 纯画面.mp4 [--ambience 独立环境声.wav]` 登记成片。待回传时可先完成封面。
    - **双比例封面**。按[封面指南](modules/cover-design/GUIDE.md)和[美术规范](references/cover-style-v4.md)，由 Codex 承担美术指导和出图。原样使用 `creative_pack.json` 的 `cover` 书名与副字，落实 `scene_intent`，按 `studio.py runtime-label PROJECT` 取分钟档。统一朱红笔刷时长标签、毛笔书名、中粗宋体或楷体副字。3:4 与 4:3 独立设计，景别、色彩、光影与文字位置依故事决定。竖版左上 42% × 14% 避让角标，场景可铺满。文学人间以《雷雨》v02 为品质参照。原尺寸和 156 px 缩略图复核后入包。
 6. **剪映草稿与发布包总装**
    - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。按动作选推拉、横移、偏向主体或静止，尾镜收住淡暗。高潮或结尾可选用已确认的等长纯画面插入镜头。用户明确选择纯静帧时加 `--static-opening`。竖屏使用对称框架（默认暖棕，可随作品选色）、紧贴章节条上沿与视频下沿的两条 4 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
    - 竖屏章节条按各章实际宽度排一至两行。需要第三行时优先省去「结语：」等前缀。仍然放不下时，Agent 在本期 `book.json` 的 `vertical_chapter_labels` 中补充短名并重新导出，核验最窄章和末章。保留原章名、时间轴和发布文案。
    - 保留横移和偏移推进的原生运镜。静态位置归零，起点和终点同步写 X、Y，固定画面纵向中心。发现抖动时检查相邻帧和坐标，修复后保留原方向、幅度和时长。
    - 用 `draft-audit PROJECT` 核对 `pan_focus_checked` 与运镜方案，验收后用 `install-draft PROJECT --output 草稿库下的新目录` 安装。不覆盖旧版，文件校验与剪映内预览分开说明。
-   - 准备发布包 `PROJECT/publishing/package_v01.json`，用 `"creative_pack": "creative_pack.json"` 继承只读文案。先用 `publishing.py --cover-review` 生成对照图，目视检查后再组装发布包。
+   - 准备发布包 `PROJECT/publishing/package_v01.json`，用 `"creative_pack": "creative_pack.json"` 继承只读文案。文学人间直接核对两张封面，其他合集用 `publishing.py --cover-review` 核对后再组装。
      `PY /技能绝对路径/scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`
    - 一次性交付包含四平台标题、一句话简介、5 个清醒标签、真实时间戳章节、合集建议、置顶导流评论与两张封面的完整发布包。不自动上传或发布。见 [发布指南](modules/publishing/GUIDE.md)。
 
 7. **成片与复盘**
    - 有实际整片导出文件时运行 `video-qc PROJECT --input 成片.mp4`，复看提示区间和章节切点。仅有草稿时注明未做成片核验。
-   - 交付离线 HTML、TXT、Markdown、两张封面和 ZIP。用户提供真实数据时用 `performance` 按平台和统计周期复盘，选一个变量供下一期验证。
+   - 文学人间交付含离线 HTML、TXT、两张封面的 ZIP，其他合集另含 Markdown。用户提供真实数据时用 `performance` 按平台和统计周期复盘，选一个变量供下一期验证。
 
 ## 核心命令速查
 

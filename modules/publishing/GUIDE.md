@@ -27,7 +27,7 @@
 
 ## 发布包组装与校验
 
-正式交付用 [制作手册](../production/GUIDE.md) 的 `publish-kit` 一次输出离线 HTML、TXT、Markdown、两张原封面和 ZIP。单独预览 Markdown 仍可用下方命令。成片导出后可做 video-qc。用户提供真实发布数据后，用 performance 分平台、同周期复盘，保留封面与开场版本。
+正式交付用 [制作手册](../production/GUIDE.md) 的 `publish-kit` 一次输出离线 HTML、TXT、两张原封面和 ZIP。文学人间省去 Markdown，其他合集保留。单独预览 Markdown 仍可用下方命令。成片导出后可做 video-qc。用户提供真实发布数据后，用 performance 分平台、同周期复盘，保留封面与开场版本。
 
 1. 准备 `PROJECT/publishing/package_v01.json`。使用本期规范路径和两张实测封面，参考下方结构。标题、简介、标签、合集、封面文案和置顶评论由程序读取，包内与上游不一致的字段会报错。
 
@@ -42,7 +42,7 @@
 }
 ```
 
-2. 依照[封面流程](../cover-design/GUIDE.md)核对原图，再生成 156 px 宽对照图，目视检查文字层级、故事焦点和竖版左上角标。确认两版后再渲染发布包。更换成图时更新对应的 `covers` 路径并另存新版本。
+2. 依照[封面流程](../cover-design/GUIDE.md)核对原图。文学人间直接缩小查看并跳过下面两条示例命令，其他合集生成 156 px 宽对照图。目视检查文字层级、故事焦点和竖版左上角标。确认两版后再渲染发布包。更换成图时更新对应的 `covers` 路径并另存新版本。
 
    ```bash
    PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --output PROJECT/cover/review_v01.png

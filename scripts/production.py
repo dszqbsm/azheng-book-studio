@@ -2,7 +2,7 @@
 from pathlib import Path
 import json
 
-from core import read, status, digest
+from core import read, status, digest, is_literary
 
 
 def mismatches(root, files):
@@ -97,9 +97,27 @@ def dashboard(p):
              ("storyboard","storyboard"),("images","image-audit / queue")]
     if read(p/"book.json").get("dynamic_opening") or "opening_plan" in items:
         steps.extend([("opening_plan","opening-plan"),("opening_video","opening-review / opening-video")])
-    steps.extend([("draft","draft"),("package","cover-review / publish-kit")])
-    result["next_step"]=next((cmd for stage,cmd in steps if stages.get(stage) not in
-                              ("ready","present","validated")), "review exported video / performance")
+    literary = is_literary(p)
+    steps.append(("draft", "draft"))
+    steps.append(("package", "publish-kit" if literary else "cover-review / publish-kit"))
+    pending = next((cmd for stage,cmd in steps if stages.get(stage) not in
+                    ("ready","present","validated")), None)
+    if literary:
+        if (pending in ("opening-plan", "opening-review / opening-video", "draft")
+                and stages.get("storyboard") == "ready" and stages.get("opening_video") != "ready"
+                and state.get("images_checked_by_user") != items["storyboard"]["sha256"]):
+            result["checkpoint"] = "全部分镜图供用户检查，需要的 Gemini 素材包一并交接"
+            if pending != "opening-plan":
+                pending = result["checkpoint"]
+        if not pending and not latest.exists():
+            pending = "publish-kit"
+        if stages.get("draft") == "ready":
+            installed = state.get("installed_draft")
+            if installed and Path(state.get("draft") or "") == Path(items["draft"]["file"]):
+                result["installed_draft"] = installed
+            elif not pending:
+                pending = "核对现有安装记录，未安装时执行 draft-audit / install-draft"
+    result["next_step"] = pending or ("交付剪映草稿和发布包" if literary else "review exported video / performance")
     return result
 
 

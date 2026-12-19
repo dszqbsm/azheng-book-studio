@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>阿正读人间 · 抖音作品对照</title>
+<style>
+*{box-sizing:border-box}body{color:#183535;background:#f6f6f2;font:15px/1.65 "Microsoft YaHei",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1260px;padding:24px;margin:auto}h1,h2,p{margin:0 0 8px}h1{font:700 30px/1.5 SimSun,serif}h2{font-size:19px}
+article,section{background:white;padding:18px;border:1px solid #dee5df;border-radius:12px;min-width:0;margin:8px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.scroll{overflow:auto}button,select{font:inherit;background:#fff;color:#135d55;border:1px solid #d1dfd8;padding:5px 10px;border-radius:6px;cursor:pointer}
+table{border-collapse:collapse;white-space:nowrap;text-align:right;width:100%}td,th{padding:6px 10px;border-bottom:1px solid #e2e7e3}td:first-child,th:first-child{text-align:left}
+.active,output{background:#e5f4ed}output{display:block;padding:12px;border-radius:8px;min-height:104px;white-space:pre-line}small{color:#516662}
+svg,input{width:100%;display:block;cursor:pointer;margin:12px 0}input{accent-color:#05675e}svg text{font-size:14px;fill:#435958}.legend{font-size:14px;color:#006a5b}.alt{color:#a1471b}
+@media(max-width:850px){main{padding:12px}.grid{grid-template-columns:1fr;gap:0}}
+</style>
+<main>
+<h1>阿正读人间 · 作品数据对照</h1>
+<p id="stamp"></p>
+<section><div class="scroll"><table>
+<thead><tr><th>选择作品</th><th>播放</th><th>涨粉</th><th>2 秒跳出</th><th>5 秒完播</th><th>近 1 分留存</th><th>平均播放</th><th>全片完播</th></tr></thead>
+<tbody id="rows"></tbody></table></div></section>
+<p id="details"></p>
+<div class="grid">
+<article><h2>观看留存　<select id="range" aria-label="查看进度范围"><option value="90">前 90 秒</option><option value="300">前 5 分钟</option><option value="0">全片</option></select></h2>
+<p class="legend">● 本篇　<span class="alt">┄ 后台同类</span></p>
+<svg id="ret" viewBox="0 0 560 238" aria-label="观看留存折线图"></svg>
+<input type="range" id="progress" min="0" aria-label="选择留存点"><output id="caption"></output>
+<small>从首个非零时间点绘制。点选曲线或拖动滑杆查看本地对应字幕。采样点附近的内容只用于定位。</small></article>
+<article><h2>每小时趋势　<select id="measure" aria-label="选择播放或涨粉"><option>播放量</option><option>涨粉量</option></select></h2>
+<p class="legend">● 累计　<span class="alt">┄ 新增</span></p>
+<svg id="growth" viewBox="0 0 560 238" aria-label="逐小时趋势图"></svg>
+<input type="range" id="hour" min="0" aria-label="选择小时"><output id="counts"></output>
+<small>使用北京自然小时。首尾小时可能不足一小时，缺段后累计留空。不同作品须按相同发布时长对照。</small></article>
+</div>
+<section><h2>同周期对照　<select id="window" aria-label="发布小时数"></select></h2><div class="scroll"><table>
+<thead><tr><th>作品</th><th>截止整点（不含）</th><th>实际经过分钟</th><th>累计播放</th><th>累计涨粉</th></tr></thead>
+<tbody id="compare"></tbody></table></div></section>
+<p id="notes"></p>
+</main>
+<script id="batch" type="application/json">__BATCH__</script>
+<script>
+const $ = id => document.getElementById(id);
+const batch = JSON.parse($('batch').textContent), works = batch.作品;
+const show = v => v == null || v === '' ? '—' : String(v);
+function cell(tr,v) { tr.insertCell().textContent=show(v); }
+function compare() {
+  $('compare').replaceChildren();
+  for(const w of works) {
+    const entry=w.同周期数据对照.find(a=>a.目标小时===Number($('window').value))||{};
+    const tr=$('compare').insertRow();
+    for(const v of [w.后台.作品,entry.截止整点_不含,entry.实际分钟,entry.累计播放量,entry.累计涨粉量])cell(tr,v);
+  }
+}
+function plot(id,slider,out,data,label,describe) {
+  const svg=$(id),bar=$(slider);
+  svg.replaceChildren();
+  bar.disabled=!data.length;
+  bar.max=Math.max(data.length-1,0);bar.value=0;
+  if(!data.length){$(out).textContent='暂无该项数据';svg.onclick=bar.oninput=null;return;}
+  const xmax=Math.max(1,data.at(-1)[0]);
+  const ymax=Math.max(1,...data.flatMap(d=>d.slice(1,3)).filter(Number.isFinite));
+  const x=v=>65+466*v/xmax,y=v=>203-180*v/ymax;
+  const node=(name,attrs,text='')=>{
+    const elem=document.createElementNS('http://www.w3.org/2000/svg',name);
+    for(const [k,v] of Object.entries(attrs))elem.setAttribute(k,v);
+    elem.textContent=text;svg.appendChild(elem);return elem;
+  };
+  for(let i=0;i<=4;i++) {
+    const v=i*ymax/4;
+    node('line',{x1:65,x2:531,y1:y(v),y2:y(v),stroke:'#d9e6df'});
+    node('text',{x:58,y:y(v)+5,'text-anchor':'end'},Number(v.toFixed(2))+(id==='ret'?'%':''));
+    node('text',{x:x(i*xmax/4),y:226,'text-anchor':'middle'},label(Math.round(i*xmax/4)));
+  }
+  for(const j of [2,1]) {
+    let path='',pen='M';
+    const color=j===1?'#006a5b':'#a1471b';
+    for(const row of data) {
+      if(!Number.isFinite(row[j])){pen='M';continue;}
+      path+=pen+x(row[0])+','+y(row[j]);pen='L';
+      if(data.length<=40)node('circle',{cx:x(row[0]),cy:y(row[j]),r:2.6,fill:color});
+    }
+    node('path',{d:path,fill:'none',stroke:color,'stroke-width':2,'stroke-dasharray':j===1?'none':'6 4'});
+  }
+  const mark=node('line',{y1:20,y2:203,stroke:'#566e6a'});
+  bar.oninput=()=>{
+    const d=data[Number(bar.value)];
+    for(const k of ['x1','x2'])mark.setAttribute(k,x(d[0]));
+    $(out).textContent=describe(d[3]);
+  };
+  svg.onclick=e=>{
+    const rect=svg.getBoundingClientRect(),v=(e.clientX-rect.left)*560/rect.width;
+    const dist=data.map(d=>Math.abs(v-x(d[0])));
+    bar.value=dist.indexOf(Math.min(...dist));bar.oninput();
+  };
+  bar.oninput();
+}
+function numeric(v) {return v==null||v===''?NaN:parseFloat(v);}
+function select(i) {
+  const w=works[i],limit=Number($('range').value),key=$('measure').value;
+  [...$('rows').rows].forEach((tr,j)=>tr.classList.toggle('active',i===j));
+  $('details').textContent=w.后台.作品+'　·　发布于 '+w.后台.发布时间+'　·　采集时已发布 '+w.发布后小时+' 小时';
+  $('notes').textContent=w.待核.join(' · ');
+  const pts=w.留存与字幕对照.filter(d=>d.秒数>0&&(!limit||d.秒数<=limit));
+  plot('ret','progress','caption',pts.map(d=>[d.秒数,numeric(d.留存),numeric(d.同类作品),d]),
+    s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),
+    d=>d.时间+'　留存 '+show(d.留存)+'　同类 '+show(d.同类作品)+'\n'+show(d.画面)+'　'+show(d.字幕));
+  const hrs=w.逐小时播放与涨粉;
+  plot('growth','hour','counts',hrs.map((d,j)=>[j+1,numeric(d['累计'+key]),numeric(d['新增'+key]),d]),
+    x=>x+'h',d=>d.小时起点+' 起\n累计 '+show(d['累计'+key])+'　新增 '+show(d['新增'+key]));
+  $('range').onchange=$('measure').onchange=()=>select(i);
+}
+$('stamp').textContent='采集于 '+batch.采集时间+'（北京时间）　·　共 '+works.length+' 篇';
+works.forEach((w,i)=>{
+  const tr=$('rows').insertRow(),b=document.createElement('button');
+  b.textContent=w.后台.作品;b.onclick=()=>select(i);tr.insertCell().appendChild(b);
+  for(const k of ['播放量','涨粉量','2s跳出率','5s完播率','近1分留存','平均播放时长','完播率'])cell(tr,w.指标[k]);
+});
+for(const h of [1,3,6,12,24,48,72,168,336,720])$('window').add(new Option('约 '+h+' 小时',h,false,h===12));
+$('window').onchange=compare;compare();select(0);
+</script>
+</html>

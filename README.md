@@ -2,6 +2,12 @@
 
 [制作手册与 JSON 示例](modules/production/GUIDE.md) · [执行入口](SKILL.md) · [运镜、片框和审读配置](configs/direction.json)
 
+## 抖音数据采集与作品归档
+
+说“使用项目数据采集流程，采集《甲》《乙》并打包”即可调用[采集手册](modules/data-collection/GUIDE.md)。Agent 在已登录的浏览器取得三页详情和四类原表，按作品 ID 匹配本地档案，再通过 [collect-data](references/douyin-collection.md) 核验、增量留档，交付完整包、AI 分析资料包和合并 JSON。采集与诊断分开，可单独指定合集、区间或刷新已有作品。
+
+## 制作与接续
+
 新项目先完成双文件入库。已有项目先运行 `PY scripts/studio.py dashboard PROJECT` 查看当前版本、过期依赖、配图验收进度、开场终点和下一步。已有图、已确认文本和已交付草稿应保留。
 
 「阿正读人间」本地多媒体执行工坊。当前采用**“上游文案锁版（Gemini）+ 本地只读执行（ChatGPT/Codex）”**双脑单向流水线：

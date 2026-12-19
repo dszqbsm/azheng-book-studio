@@ -4,6 +4,10 @@
 
 `PY` 指已配置的媒体 Python，`PROJECT` 指仓库外的一期项目。以下省略命令前缀 `PY scripts/studio.py`。命令行中的文件路径从当前工作目录解析，实际运行时推荐绝对路径。报告默认输出 JSON，可用 `--output 新文件.json` 保存。安装草稿与发布打包的输出是新目录。
 
+## 只采集已发布作品
+
+直接执行[抖音数据采集与作品归档](../data-collection/GUIDE.md)。采用独立命令 `collect-data DATA_ROOT --input BATCH.json --output NEW_FOLDER`。先由 Agent 在本地浏览器取数，按抖音 ID 与本地档案核对，形成两份压缩包和独立合并 JSON。独立采集不启动制作、复盘或发布。与下方 performance 的复盘表分开，2 秒跳出和 5 秒完播不能换算成 3 秒留存。
+
 ## 文学人间
 
 交接包的 `book.collection` 为「文学人间」时以下规则优先于各模块的通用示例。其他合集不变。

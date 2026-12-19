@@ -11,7 +11,7 @@ def mismatches(root, files):
 
 COMMANDS = (
     "dashboard","direction","voice-plan","caption-align","caption-register","caption-audit","caption-apply","image-bind","image-audit",
-    "opening-review","draft-audit","install-draft","video-qc","publish-kit","performance",
+    "opening-review","draft-audit","install-draft","video-qc","publish-kit","performance","collect-data",
 )
 
 
@@ -124,6 +124,11 @@ def dashboard(p):
 def run(c,p,args):
     src=args.input.resolve() if args.input else None
     dst=args.output.resolve() if args.output else None
+    if c == "collect-data":
+        if not src or not dst:
+            raise ValueError("collect-data DATA_ROOT --input BATCH.json --output NEW_FOLDER")
+        from douyin_collection import collect
+        return collect(p, src, dst)
     if c in ("caption-align","caption-register","caption-apply","image-bind","opening-review","video-qc","publish-kit") and not src:
         raise ValueError(f"{c} requires --input")
     if c in ("install-draft","publish-kit") and not dst:

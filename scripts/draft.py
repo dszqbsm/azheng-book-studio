@@ -1,7 +1,7 @@
 from pathlib import Path
 import uuid, shutil, json
 from core import read, images, status, record, digest, image_ratio_parts
-from opening import VIDEO, STAGES
+from opening import VIDEO, STAGES, check_duration
 
 
 def caption_range(cue, fps):
@@ -80,7 +80,9 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
     with Image.open(p/shot["image"]) as image:
      if abs(image.width*9-image.height*16)>16:
       raise ValueError("Vertical drafts require existing 16:9 storyboard images")
- artifacts=status(p)["artifacts"]
+ policy=(approval or {}).get("opening_video") or {}
+ static_opening=static_opening or policy.get("mode")=="static"
+ artifacts=status(p,skip=STAGES if static_opening else ())["artifacts"]
  if any(not info["valid"] for stage, info in artifacts.items() if stage!="draft" and stage not in STAGES):
   raise ValueError("Stale upstream artifacts; regenerate affected stages")
  book=read(p/"book.json")
@@ -89,12 +91,14 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  if vertical:
   vertical["background"].update(background)
  opening=None
- if not static_opening and (book.get("dynamic_opening") or STAGES.intersection(artifacts)):
-  if not artifacts.get("opening_plan",{}).get("valid"):
+ if not static_opening and (policy or book.get("dynamic_opening") or STAGES.intersection(artifacts)):
+  plan=artifacts.get("opening_plan",{})
+  if not plan.get("valid") or (policy and "creative_pack.json" not in plan["inputs"]):
    raise ValueError("Missing or stale dynamic opening; run opening-plan after images")
   if not artifacts.get("opening_video",{}).get("valid"):
    raise ValueError("Awaiting current opening-video; use --static-opening for an explicit still draft")
   opening=read(p/VIDEO)
+  check_duration(opening["end"])
  a=read(p/"audio/final.json");name="book_"+uuid.uuid4().hex[:12]
  chapter_data=None
  if chapter_timeline is None and state_path.is_file():

@@ -1,7 +1,7 @@
 """Prepare writing tasks and review drafts against the current writing rules."""
 import argparse,json,re
 from pathlib import Path
-from core import read,save,digest,record
+from core import read,save,digest,record,defaults
 
 WRITING_RULES = ["references/writing-dna-v3.md", "references/narrative-structures-v2.md"]
 
@@ -25,7 +25,11 @@ def check(plan,sources):
  if not chapters or len(set(ids))!=len(ids): issues.append("chapter_ids")
  if plan.get("mode") not in list("ABCDEFGH") or not plan.get("mode_selection_rationale"): issues.append("mode_selection")
  if "book_type" in plan and (not isinstance(plan["book_type"],str) or plan["book_type"] not in BOOK_STRUCTURES): issues.append("book_type")
- if sum(c.get("target_hanzi",0) for c in chapters)!=plan.get("minutes",30)*300: issues.append("budget_total")
+ config=defaults()
+ minutes=plan.get("minutes",config["duration_guardrails"]["default_minutes"])
+ # Existing writing plans used 300 cpm. Preserve their chapter allocations.
+ if sum(c.get("target_hanzi",0) for c in chapters) not in (minutes*config["hanzi_per_minute"], minutes*300):
+  issues.append("budget_total")
  if plan.get("minutes",30)>30: issues.append("duration_limit")
  for i,c in enumerate(chapters):
   cid=c.get("chapter_id","?")
@@ -65,10 +69,12 @@ def review(p):
     if n in paragraphs: issues.append(c["chapter_id"]+":repeated_paragraph:"+paragraphs[n])
     else: paragraphs[n]=c["chapter_id"]
  script="\n\n".join(texts);target=p/"script.md"
- if hanzi(script)>9000: issues.append("script_over_30_minute_budget")
+ config=defaults()
+ rate=config["hanzi_per_minute"]
+ if hanzi(script)>rate*config["duration_guardrails"]["max_minutes"]: issues.append("script_over_duration_budget")
  if target.exists() and target.read_text(encoding="utf-8")!=script: save(p/"script-history"/(digest(target)+".json"),dict(text=target.read_text(encoding="utf-8")))
  target.write_text(script,encoding="utf-8")
- report=dict(status="needs_review" if issues else "structural_checks_passed",issues=issues,book_type=plan.get("book_type"),chapter_hanzi=counts,total_hanzi=hanzi(script),target_hanzi=plan["minutes"]*300,estimated_minutes=hanzi(script)/300,actual_audio_minutes=None,ready_for_voice=False,manual_review_required=["事实与引文逐条核对","正文语义衔接",*STRUCTURE_REVIEW,"按 references/script-quality-rubric-v2.md 完成十维1至10分人工评分"],scope="deterministic structural checks; not semantic or factual certification")
+ report=dict(status="needs_review" if issues else "structural_checks_passed",issues=issues,book_type=plan.get("book_type"),chapter_hanzi=counts,total_hanzi=hanzi(script),target_hanzi=plan["minutes"]*rate,estimated_minutes=hanzi(script)/rate,actual_audio_minutes=None,ready_for_voice=False,manual_review_required=["事实与引文逐条核对","正文语义衔接",*STRUCTURE_REVIEW,"按 references/script-quality-rubric-v2.md 完成十维1至10分人工评分"],scope="deterministic structural checks; not semantic or factual certification")
  save(p/"script-review.json",report);(p/"script-review.md").write_text("# 统稿检查\n"+json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
  if (p/"project_state.json").exists(): record(p,"script",target,{"writing-plan.json":digest(p/"writing-plan.json"),**{str(f.relative_to(p)):digest(f) for f in (p/"chapters").glob("*.md")}})
  return report

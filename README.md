@@ -1,4 +1,4 @@
-# azheng-book-studio（v2.2）
+# azheng-book-studio（v2.3）
 
 [制作手册与 JSON 示例](modules/production/GUIDE.md) · [执行入口](SKILL.md) · [运镜、片框和审读配置](configs/direction.json)
 
@@ -19,6 +19,12 @@
 
 [两次人工检查](modules/production/GUIDE.md#文学人间)分别安排在全量配图完成和剪映草稿、发布包交付时。中间阶段自动核验，默认关闭额外预览及对照文件。[工作区规则模板](examples/literary-workspace/AGENTS.md) 可复制到文学人间工作目录，按实际安装位置调整首段的工坊路径。
 
+## v2.3 交接与时长
+
+- 豆包 3.0 悠悠君子 1.12 倍速按 **365 汉字/分钟** 估算，默认 25 分钟，约 9,125 个纯汉字。优先用同音色、同倍速的实测中位数。整稿付费前执行 **22–28 分钟** 预检。超出范围交上游调整，用户明确确认的特殊期次才可加 `--allow-duration-override`，仍需费用授权。[估时与样本](modules/voice/GUIDE.md)
+- 上游在 `script.md` 写好结尾 15 秒口播。竖版 `screen_copy.top_line1` 的作品名固定带《》，整行含标点 ≤15 字。执行端只读。抖音复制发布包首块**抖音发布文案（极简）**，仅用悬念标题及下一行 5 个标签，简介另列。
+- 旧交接包仍用 schema 1，`init` 与 `book.target_minutes` 接受 20–30 分钟的历史目标。新建动态开场和重新登记均须符合 24 秒上限，已交付的旧工程保留原版。
+
 ## 生产规则
 
 1. **去除助眠标签、收拢核心合集：** `configs/publishing.json` 禁用 `#听书助眠`、`#睡前听书` 等低转化标签，固定校验 5 个清醒标签（必含 `#读书分享`、`#精读名著`、`#书名`）；合集收敛为 `文学人间`、`正史权谋`、`处世古籍`。
@@ -26,7 +32,7 @@
 3. **前置入库及付费校验：** `check-creative` 检查标题、标签、合集、置顶评论和各章锚点，`voice` 在付费前重新检查当前文件和实际送配稿。
 4. **封面统一品牌，按故事独立构图。** Codex 从定稿和交接的场景意图中提炼情绪，分别设计 3:4 和 4:3。统一朱红笔刷时长标签、毛笔书名与清晰副字。主色、景别、文字位置和书名方向随作品调整。竖版仅避让左上角标，画面可以铺满。[封面流程](modules/cover-design/GUIDE.md) · [美术规范及《雷雨》v02 样张](references/cover-style-v4.md)
 5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。草稿的「阿正」竖印覆盖完整视频。
-6. **分镜图片验收后默认制作动态开场。** Agent 根据第一场戏的语义和已校正字幕确定结束位置，通常为十几秒或二十几秒。每组按 10 秒准备 Gemini 参考图及逐秒提示词。用户生成回传，Agent 验片、剪辑并登记成片。完整动作优先放在同一组，跨片用物件或环境衔接。[动态开场流程与方案示例](modules/opening-video/GUIDE.md)
+6. **由 Gemini 指定开场边界。** `creative_pack.json` 的 `opening_video.end_anchor` 锁定结束句，`opening-plan` 从真实字幕定位，建议 12–20 秒，硬上限 24 秒。按需生成最多 3 组 10 秒素材。上游选 `static` 时跳过开场制作。[动态开场流程与示例](modules/opening-video/GUIDE.md)
 7. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，动态开场后恢复原 16:9 分镜和真实时间轴。画幅上下使用对称渐变，可按作品选择五种色调，默认暖棕，章节条上沿与视频下沿各有一条 4 px 暖金线，下置 8.5 号暖白字幕。竖屏章节条最多排两行，放不下时只精简屏幕章名，发布包沿用完整章名。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
 8. **按故事运镜，全程固定古琴。** 定下角色造型和光色，再按事件切镜。默认试片 6 镜，逐张验收。横移和偏移推进保留可编辑的 X、Y 关键帧，纵向中心固定。草稿验收逐镜核对位置和缩放。全程使用立体声《养心安神曲（古琴）》−32 dB，保留必要的环境音效和已确认的正文动态镜头。
 9. **核验随版本走。** 拆字幕只认原音词元，图片验收绑定具体文件，发布包保留双封面摘要。导出成片后可查黑帧、长静止、静音和音画偏移。复盘仅记录用户提供的实测数据。
@@ -56,7 +62,7 @@ PY scripts/studio.py queue PROJECT
 # 使用本期选定的生图方式。每批生成后绑定、目视验收和更新队列
 PY scripts/studio.py image-bind PROJECT --input 绑定.json
 PY scripts/studio.py image-audit PROJECT --input 逐镜复核.json
-# 全镜验收后，按指南选择末句并编写逐秒方案
+# 全镜验收后，按上游锚点编写逐秒方案。static 模式跳过下面三条 opening 命令
 PY scripts/studio.py images PROJECT
 PY scripts/studio.py opening-plan PROJECT --input PROJECT/opening/brief.json
 PY scripts/studio.py opening-review PROJECT --input PROJECT/opening/回传.json
@@ -71,7 +77,7 @@ PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --ou
 PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01
 ```
 
-新项目默认启用动态开场。已有项目在登记方案前保留原有静帧导出行为。用户明确要求这次只用静帧时运行 `draft PROJECT --static-opening`，不会删除已登记的开场。命令行负责本地打包、校验和草稿总装，不直接请求 Gemini 服务。
+上游选择 `static` 时直接执行 `draft PROJECT`。旧包未提供 `opening_video` 时沿用项目配置和手写 `end_cue`。用户明确要求只导出静帧时可以使用 `draft PROJECT --static-opening`，保留原开场文件。命令行负责本地打包、校验和草稿总装，不直接请求 Gemini 服务。
 
 ## 测试与依赖
 

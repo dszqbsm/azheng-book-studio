@@ -1,4 +1,6 @@
-"""Package an agent-selected opening scene and register its edited picture master."""
+"""Resolve the approved opening boundary and register its edited picture master."""
+from bisect import bisect_left
+from itertools import accumulate
 import json
 import math
 from pathlib import Path
@@ -8,19 +10,50 @@ import uuid
 import wave
 
 from core import digest, images, is_literary, read, record, save, status, tool
+from publishing import normalize_anchor_text, opening_anchor_end, validate_opening_video
 from subtitles import clean_cues
 
 PLAN = "opening/plan.json"
 VIDEO = "opening/video.json"
 CAPTIONS = "subtitles/captions.json"
 STAGES = {"opening_plan", "opening_video"}
+MAX_OPENING_SECONDS = 24.0
+
+
+def opening_policy(p):
+    path = p / "creative_pack.json"
+    pack = read(path) if path.is_file() else {}
+    if "opening_video" not in pack:
+        return {}
+    return validate_opening_video(pack["opening_video"])
+
+
+def require_dynamic(policy):
+    if policy.get("mode") == "static":
+        raise ValueError("上游已指定纯静帧开场，请使用 draft --static-opening")
+
+
+def check_duration(end):
+    if type(end) not in (float, int) or not 0 < end <= MAX_OPENING_SECONDS:
+        raise ValueError(f"动态开场 end_cue 结束于 {end} 秒，必须大于 0 秒且不得超过 24.0 秒，请退回上游调整结束句")
+
+
+def resolve_end_cue(policy, cues):
+    """Use the cue containing the last normalized character, even across cards."""
+    parts = [normalize_anchor_text(c["text"]) for c in cues]
+    end = opening_anchor_end("".join(parts), policy["end_anchor"], CAPTIONS)
+    return bisect_left(list(accumulate(map(len, parts))), end) + 1
 
 
 def next_step(p):
+    policy = opening_policy(p)
+    if policy.get("mode") == "static":
+        return "draft"
     if not (p / "project_state.json").is_file():
         return "opening-plan"
     artifacts = status(p)["artifacts"]
-    if not artifacts.get("opening_plan", {}).get("valid"):
+    entry = artifacts.get("opening_plan", {})
+    if not entry.get("valid") or (policy and "creative_pack.json" not in entry["inputs"]):
         return "opening-plan"
     return "draft" if artifacts.get("opening_video", {}).get("valid") else "opening-video"
 
@@ -45,11 +78,18 @@ def prepare(project, source):
     from PIL import Image
 
     p = Path(project).resolve()
+    policy = opening_policy(p)
+    require_dynamic(policy)
     spec = read(source)
     board = images(p)
     audio = read(p / "audio/final.json")
     captions = clean_cues(read(p / CAPTIONS))
     inputs = {key: digest(p / key) for key in ("script.md", "audio/final.json", CAPTIONS, "storyboard.json")}
+    if policy:
+        from doubao_seed3 import narration_sections
+        body = narration_sections((p / "script.md").read_text(encoding="utf-8-sig"))
+        validate_opening_video(policy, normalize_anchor_text("".join(body)))
+        inputs["creative_pack.json"] = digest(p / "creative_pack.json")
     for doc in (board, captions):
         if doc.get("script_sha256") != inputs["script.md"] or doc.get("audio_sha256") != audio["sha256"]:
             raise ValueError("Opening script/audio version mismatch")
@@ -62,19 +102,29 @@ def prepare(project, source):
 
     cues = captions["cues"]
     index = spec.get("end_cue")
-    if type(index) is not int or not 1 <= index < len(cues):
+    if policy:
+        expected_end_cue = resolve_end_cue(policy, cues)
+        if "end_cue" in spec and (type(index) is not int or index != expected_end_cue):
+            seconds = cues[expected_end_cue - 1]["end"]
+            raise ValueError(f"必须对齐上游 opening_video.end_anchor 对应的 end_cue={expected_end_cue}"
+                             f"（{seconds:g} 秒），禁止擅自延长或缩短")
+        index = expected_end_cue
+    if type(index) is not int or not 1 <= index <= len(cues):
         raise ValueError("Select the last opening cue (1-based), leaving the rest of the narration")
     end = cues[index - 1]["end"]
-    if end >= min(board["duration"], audio["duration"]):
-        raise ValueError("Opening must end before the main story")
+    check_duration(end)
+    if index == len(cues) or end >= min(board["duration"], audio["duration"]):
+        raise ValueError("Opening cue must end before the main story")
     resume = next(s["id"] for s in board["shots"] if s["end"] > end)
-    reason = spec.get("reason")
+    reason = spec.get("reason", policy.get("scene_intent"))
     if not isinstance(reason, str) or not reason.strip():
         raise ValueError("Explain why the action ends before the next line")
     clips = spec.get("clips")
     if not isinstance(clips, list) or not clips:
         raise ValueError("Missing opening clips")
 
+    if len(clips) > 3:
+        raise ValueError("动态开场最多使用 3 组 10 秒素材")
     start = 0
     plan = []
     for number, clip in enumerate(clips, 1):
@@ -105,6 +155,8 @@ def prepare(project, source):
 
     data = dict(schema=1, end_cue=index, end=end, reason=reason, resume_shot=resume,
                 last_line=cues[index-1]["text"], next_line=cues[index]["text"], clips=plan)
+    if policy:
+        data["opening_video"] = policy
     literary = is_literary(p)
     entry = artifacts.get("opening_plan", {})
     if literary and entry.get("valid") and entry["inputs"] == inputs:
@@ -113,13 +165,15 @@ def prepare(project, source):
             bundle = _inside(p, old["bundle"])
             archive = bundle.with_suffix(".zip")
             if bundle.is_dir() and archive.is_file() and digest(archive) == old["archive_sha256"]:
-                return dict(end=end, resume_shot=resume, bundle=str(bundle), zip=str(archive),
+                return dict(end=end, end_cue=index, resume_shot=resume, bundle=str(bundle), zip=str(archive),
                             next_step=next_step(p), reused=True)
 
     bundle = _inside(p, "opening/gemini_" + uuid.uuid4().hex[:10])
     bundle.mkdir(parents=True)
     guide = [f"开场 0–{end:g} 秒，随后接 {resume}。{reason}",
              "按文件夹分次生成。每次只上传本组图片，并粘贴本组提示词。按实际动作剪辑，保留原配音。"]
+    if policy:
+        guide.extend([f"结束句锚点　{policy['end_anchor']}", f"动作与衔接　{policy['scene_intent']}"])
     for number, clip in enumerate(plan, 1):
         folder = bundle / f"{number:02d}"
         folder.mkdir()
@@ -143,7 +197,7 @@ def prepare(project, source):
         data["archive_sha256"] = digest(archive)
     save(p / PLAN, data)
     record(p, "opening_plan", p / PLAN, inputs)
-    return dict(end=end, resume_shot=resume, bundle=str(bundle), zip=archive, next_step="opening-video")
+    return dict(end=end, end_cue=index, resume_shot=resume, bundle=str(bundle), zip=archive, next_step="opening-video")
 
 
 def _validate_video(path, end):
@@ -167,10 +221,13 @@ def _validate_video(path, end):
 def register(project, source, ambience=None):
     """Accept only the final edit for the current plan, not a Gemini preview."""
     p = Path(project).resolve()
+    policy = opening_policy(p)
+    require_dynamic(policy)
     entry = status(p)["artifacts"].get("opening_plan")
-    if not entry or not entry["valid"]:
+    if not entry or not entry["valid"] or (policy and "creative_pack.json" not in entry["inputs"]):
         raise ValueError("Run opening-plan against the current images and narration first")
     end = read(p / PLAN)["end"]
+    check_duration(end)
     source = Path(source).resolve()
     if source.suffix.lower() != ".mp4" or not source.is_file():
         raise ValueError("Expected an edited MP4 file")

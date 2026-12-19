@@ -11,7 +11,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from chapter_timeline import build_chapter_timeline
-from core import digest, init, record, save
+from core import digest, init, read, record, save
 from draft import export
 from vertical_chapters import fit_label
 
@@ -127,7 +127,7 @@ class DraftLayoutTests(unittest.TestCase):
             **self.hashes, "cues": [{"start": 0.0, "end": 4.0, "text": "老掌柜打开茶馆的门"}],
         })
 
-    def write_creative_pack(self, screen_copy=None):
+    def write_creative_pack(self, screen_copy=None, opening_video=None):
         p = self.project
         pack = {
             "schema": 1,
@@ -143,6 +143,8 @@ class DraftLayoutTests(unittest.TestCase):
             ],
             "pinned_comment": "接着听《围城》，看另一种身不由己。",
         }
+        if opening_video is not None:
+            pack["opening_video"] = opening_video
         if screen_copy is not None:
             pack["screen_copy"] = screen_copy
         save(p / "creative_pack.json", pack)
@@ -233,6 +235,15 @@ class DraftLayoutTests(unittest.TestCase):
         self.assertFalse(any((self.project / "draft").iterdir()))
         export(self.project, layout="horizontal")
         self.assertEqual(self.captured["script"].canvas, (1920, 1080, 30))
+
+    def test_upstream_static_overrides_book_and_skips_dynamic_assets(self):
+        p = self.project
+        self.write_creative_pack(SCREEN_COPY, opening_video={"mode":"static"})
+        save(p/"book.json", dict(read(p/"book.json"), dynamic_opening=True))
+        export(p)
+        tracks = self.captured["script"].tracks
+        self.assertNotIn("Opening ambience", tracks)
+        self.assertTrue(tracks["Images"][0].material.path.endswith(".png"))
 
     def test_dynamic_opening_trims_only_covered_picture_time(self):
         from opening import prepare, register

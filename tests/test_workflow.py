@@ -259,6 +259,51 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"bound"):
             aligned_letters(self.p,{**raw,"audio_sha256":"wrong"},"甲")
 
+    def test_voice_duration_boundaries_use_unrounded_estimate(self):
+        self.assertEqual(read(self.p/"book.json")["minutes"], 25)
+        for count, expected in ((5082, "too_short"), (8029, "too_short"), (8030, "ok"),
+                                (9125, "ok"), (10220, "ok"), (10221, "too_long"), (15330, "too_long")):
+            with self.subTest(count=count), patch("reading_review.read_creative_pack",
+                    return_value=({"book":{}}, {}, ["甲"*count+"。123！"])):
+                result = voice_plan(self.p)
+                self.assertEqual(result["hanzi_per_minute"], 365)
+                self.assertEqual(result["guardrail_minutes"], [22,28])
+                self.assertEqual(result["duration_status"], expected)
+                self.assertAlmostEqual(result["estimated_minutes"], count/365, places=4)
+
+    def test_review_uses_configured_budget_and_accepts_legacy_plan(self):
+        from writing import review
+        plan = dict(minutes=25, proposals=[{}, {}, {}], mode="A", mode_selection_rationale="故事",
+                    chapters=[dict(chapter_id="01", title="开篇", question="谁", interpretation="动作",
+                                   transition_question="为何", emotion_role="悬念", fact_notes="已核",
+                                   evidence=["a"], target_hanzi=9125)])
+        save(self.p/"research/sources.json", {"a":{"status":"verified"}})
+        save(self.p/"writing-plan.json", plan)
+        for count in (8500, 9800, 10220, 10221):
+            (self.p/"chapters/01.md").write_text("甲"*count, encoding="utf8")
+            r = review(self.p)
+            self.assertEqual(r["issues"], [] if count <= 10220 else ["script_over_duration_budget"])
+            self.assertEqual(r["target_hanzi"], 9125)
+            self.assertEqual(r["estimated_minutes"], count / 365)
+        plan["chapters"][0]["target_hanzi"] = 7500
+        save(self.p/"writing-plan.json", plan)
+        self.assertNotIn("budget_total", review(self.p)["issues"])
+
+    def test_static_dashboard_ignores_old_opening_files(self):
+        self.board()
+        save(self.p/"creative_pack.json", {"book":{"collection":"文学人间"}, "opening_video":{"mode":"static"}})
+        for stage in ("script","captions","chapter_timeline","opening_plan","opening_video"):
+            record(self.p,stage,self.p/"script.md",{})
+        (self.p/"opening").mkdir()
+        (self.p/"opening/video.json").write_text("obsolete", encoding="utf8")
+        work = inventory(self.p)
+        work["counts"] = {"approved":work["total"]}
+        with patch("art_review.inventory", return_value=work):
+            step = dashboard(self.p)
+        self.assertEqual(step["next_step"], "draft")
+        self.assertNotIn("opening_end", step)
+        self.assertFalse({"opening_plan","opening_video"}.intersection(step["stages"]))
+
     def test_voice_history_matches_profile(self):
         history=self.p/"rates.json"
         profile=read(Path(__file__).resolve().parents[1]/"configs/voice.json")
@@ -266,6 +311,8 @@ class WorkflowTests(unittest.TestCase):
         save(history,[row,{**row,"speed":.7,"hanzi":10}])
         with patch("reading_review.read_creative_pack",return_value=({"book":{}},{},["甲乙"])):
             self.assertEqual(voice_plan(self.p,history)["hanzi_per_minute"],348)
+            save(self.p/"voice_history.json", [row,{**row,"hanzi":372},{**row,"speed":.7,"hanzi":10}])
+            self.assertEqual(voice_plan(self.p)["hanzi_per_minute"],360)
 
     def test_score_guards(self):
         file=self.p/"score.json"

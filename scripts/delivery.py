@@ -88,7 +88,8 @@ def audit_draft(project, folder=None):
     opening_end = 0
     opening_path = project/"opening/video.json"
     first = assets[images[0]["material_id"]]
-    opening = read(opening_path) if opening_path.is_file() else None
+    from opening import opening_policy
+    opening = read(opening_path) if opening_path.is_file() and opening_policy(project).get("mode") != "static" else None
     dynamic = bool(opening and first.suffix.lower()==".mp4" and
                    (project/opening["video"]).is_file() and digest(first)==digest(project/opening["video"]))
     if dynamic:
@@ -233,6 +234,8 @@ def check_video(p, file):
 
 
 def opening_review(project, manifest):
+    from opening import require_dynamic, opening_policy
+    require_dynamic(opening_policy(project))
     plan = read(project/"opening/plan.json")
     entries = read(manifest)["clips"]
     if len(entries)!=len(plan["clips"]):

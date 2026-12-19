@@ -16,7 +16,13 @@
 1. 亲切、有起伏，像给朋友讲故事
 2. 句末留一点气口，转折和关键细节稍放慢。日常段落轻快一点，沉重情节自然收住。
 
-送配前先运行 `voice-plan`。用同音色同语速以往的实测时长估算本期，列出人名和多音字。字幕登记后再运行一次，按时间段核听。按 [制作手册](../production/GUIDE.md) 记录样本和处理异常。估时不触发裁稿。
+## v2.3 送配时长
+
+悠悠君子 3.0、1.12 倍速基准 **365 汉字/分钟**。默认 25 分钟，约 9,125 个纯汉字。只统计实际送配的汉字，标点不计，结尾 15 秒口播由上游原生写入 `script.md`，执行端不增删。按基准速度，22–28 分钟对应 8,030–10,220 字。
+
+- `voice-plan PROJECT` 输出 `hanzi`、`estimated_minutes`、`guardrail_minutes`、`duration_status`。按未舍入估时判定，恰好 22 或 28 分钟均为 `ok`。横版可加 `--layout horizontal`。字幕登记后复跑，按区间核听人名与多音字。
+- 默认读取本期 `voice_history.json`，外部样本可用 `--voice-history 文件.json` 同时传给预估与整稿送配。原 `voice-plan --input 样本.json` 继续支持。样本数组每项含 `voice_id`、`speed`、`hanzi`、`seconds`，仅取同声同速完整样本的字速中位数。无匹配时用 365。
+- `voice` 在付费前复算。`too_short` 或 `too_long` 时退回上游调整到约 8,000–10,200 字并复检。只有用户确认保留特殊时长才加 `--allow-duration-override`。该选项不代替 `--paid-authorized` 或定稿核对。`--repair` 跳过整稿时长检查，仍须是定稿连续片段。
 
 ## 送配稿与合成规则
 

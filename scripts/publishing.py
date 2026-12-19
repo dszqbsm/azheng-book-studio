@@ -22,6 +22,34 @@ def normalize_anchor_text(text):
     return ''.join(character for character in text if character.isalnum())
 
 
+def opening_anchor_end(text, anchor, source):
+    """Return the exclusive end in normalized text, counting overlapping hits."""
+    needle = normalize_anchor_text(anchor)
+    start = text.find(needle)
+    if start < 0:
+        raise ValueError(f'opening_video.end_anchor not found in {source}')
+    if text.find(needle, start + 1) >= 0:
+        raise ValueError(f'opening_video.end_anchor is repeated in {source}')
+    return start + len(needle)
+
+
+def validate_opening_video(value, script_norm=None):
+    if not isinstance(value, dict) or value.get('mode') not in ('dynamic', 'static'):
+        raise ValueError('opening_video.mode must be dynamic or static')
+    dynamic = value['mode'] == 'dynamic'
+    for key in ('end_anchor', 'scene_intent'):
+        if dynamic or key in value:
+            field = value.get(key)
+            if not _nonempty_single_line(field) or field.splitlines() != [field]:
+                raise ValueError(f'opening_video.{key} must be a nonempty single line')
+    if 'end_anchor' in value and len(normalize_anchor_text(value['end_anchor'])) < 4:
+        raise ValueError('opening_video.end_anchor must contain at least 4 normalized characters')
+    if dynamic and script_norm is not None:
+        if opening_anchor_end(script_norm, value['end_anchor'], 'script.md') > 180:
+            raise ValueError('opening_video.end_anchor must end within the first 180 normalized characters')
+    return value
+
+
 def validate_titles(titles):
     config = load_config()
     if not isinstance(titles, dict):
@@ -232,6 +260,7 @@ def _validate_creative_pack(data, script_path, *, require_screen_copy=False):
         validate_narration_opening(body)
         script_norm = normalize_anchor_text('\n'.join(body))
 
+    opening = validate_opening_video(data['opening_video'], script_norm) if 'opening_video' in data else None
     last_pos = -1
     for idx, ch in enumerate(chapters):
         if not isinstance(ch, dict):
@@ -272,6 +301,7 @@ def _validate_creative_pack(data, script_path, *, require_screen_copy=False):
     return {
         'ok': True,
         'book_title': book['title'],
+        'opening_video': opening,
         'collection': collection_name,
         'titles': titles,
         'tags': data['tags'],

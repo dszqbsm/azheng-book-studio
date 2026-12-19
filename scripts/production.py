@@ -19,9 +19,16 @@ def dashboard(p):
     """Use live artifacts, not a manually updated progress counter."""
     from art_review import inventory
     from publishing import validate_package
-    items = status(p)["artifacts"]
+    from opening import STAGES, opening_policy
+    policy = opening_policy(p)
+    static = policy.get("mode") == "static"
+    items = status(p, skip=STAGES if static else ())["artifacts"]
     state = read(p/"STORY_PROJECT.json") if (p/"STORY_PROJECT.json").exists() else {}
     stale = {k:v.get("changed",[]) for k,v in items.items() if not v["valid"]}
+    if policy.get("mode") == "dynamic" and "opening_plan" in items and "creative_pack.json" not in items["opening_plan"]["inputs"]:
+        stale.setdefault("opening_plan", []).append("creative_pack.json")
+    if static and "draft" in items and "opening/video.json" in items["draft"]["inputs"]:
+        stale.setdefault("draft", []).append("opening mode")
     if "draft" in items and (p/"direction.json").exists() and "direction.json" not in items["draft"]["inputs"]:
         stale.setdefault("draft",[]).append("direction.json")
     # Surface upstream changes even when derived files have not been regenerated yet.
@@ -51,7 +58,7 @@ def dashboard(p):
         except (ValueError,OSError) as error:
             stages["images"]="review"
             result["image_error"]=str(error)
-    if (p/"opening/video.json").is_file():
+    if not static and (p/"opening/video.json").is_file():
         result["opening_end"]=read(p/"opening/video.json")["end"]
     if "draft" in items:
         result["draft"]=items["draft"]["file"]
@@ -95,7 +102,7 @@ def dashboard(p):
     steps = [("script","script"),("creative_pack","check-creative"),("audio","voice-plan"),
              ("captions","asr / caption-align / caption-register"),("chapter_timeline","chapter-timeline"),
              ("storyboard","storyboard"),("images","image-audit / queue")]
-    if read(p/"book.json").get("dynamic_opening") or "opening_plan" in items:
+    if not static and (policy or read(p/"book.json").get("dynamic_opening") or "opening_plan" in items):
         steps.extend([("opening_plan","opening-plan"),("opening_video","opening-review / opening-video")])
     literary = is_literary(p)
     steps.append(("draft", "draft"))
@@ -103,7 +110,7 @@ def dashboard(p):
     pending = next((cmd for stage,cmd in steps if stages.get(stage) not in
                     ("ready","present","validated")), None)
     if literary:
-        if (pending in ("opening-plan", "opening-review / opening-video", "draft")
+        if (not static and pending in ("opening-plan", "opening-review / opening-video", "draft")
                 and stages.get("storyboard") == "ready" and stages.get("opening_video") != "ready"
                 and state.get("images_checked_by_user") != items["storyboard"]["sha256"]):
             result["checkpoint"] = "全部分镜图供用户检查，需要的 Gemini 素材包一并交接"
@@ -142,7 +149,7 @@ def run(c,p,args):
         result=report(p)
     elif c=="voice-plan":
         from reading_review import voice_plan
-        result=voice_plan(p,src,vertical=args.layout!="horizontal")
+        result=voice_plan(p,src or getattr(args,"voice_history",None),vertical=args.layout!="horizontal")
     elif c=="caption-align":
         from reading_review import align_script
         result=align_script(p,src)

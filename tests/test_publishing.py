@@ -193,6 +193,21 @@ class PublishingTests(unittest.TestCase):
                     self.assertIn("建议接着听《茶馆》", text)
                     self.assertIn("拆解普通人家庭里的责任分配", text)
                     self.assertIn("01:35 最懂事的老小", text)
+                    self.assertIn("简介和标签", text)
+                    pack = self.sample_pack()
+                    label = "抖音发布文案（极简）"
+                    expected = pack["titles"]["douyin"] + "\n" + " ".join(pack["tags"])
+                    self.assertIn(label, text)
+                    self.assertIn(pack["description"], text)
+                    if name.endswith(".txt"):
+                        block = text.split("\n\n", 1)[0]
+                        self.assertEqual(block, label + "\n" + expected)
+                    else:
+                        from html import unescape
+                        self.assertIn(label + '<button data-key="f0">', text)
+                        block = unescape(text.split('<p id="f0">', 1)[1].split("</p>", 1)[0])
+                        self.assertEqual(block, expected)
+                    self.assertNotIn(pack["description"], block)
             md = render_package(pkg)
             self.assertIn('## 置顶评论（导流旧作）', md)
             self.assertIn('建议接着听《茶馆》', md)
@@ -222,6 +237,38 @@ class PublishingTests(unittest.TestCase):
             save(tokens, evidence)
             with self.assertRaisesRegex(ValueError, 'repeated'):
                 build_chapter_timeline(project, tokens)
+
+    def test_opening_contract_and_normalized_180_character_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            pack = self.sample_pack()
+            path = p / "creative_pack.json"
+            anchor = "门外，雪停了"
+            opening = dict(mode="dynamic", end_anchor=anchor, scene_intent="他推开门，接回门外积雪的静帧")
+            pack["opening_video"] = opening
+            save(path, pack)
+            self.assertEqual(validate_creative_pack(path)["opening_video"], opening)
+            first, middle, last = [c["anchor_sentence"] for c in pack["chapters"]]
+            from publishing import normalize_anchor_text
+            padding = "雪" * (180 - len(normalize_anchor_text(first + anchor)))
+            script = p / "script.md"
+            body = "## 开场\n" + first + "。" + padding + "门外雪停了。\n" + middle + "。\n" + last
+            script.write_text(body, encoding="utf8")
+            self.assertEqual(check_creative(p)["opening_video"], opening)
+            for text, err in [(body.replace("门外", "又门外"), "180"),
+                              (body.replace("门外", "窗外"), "not found"),
+                              (body + anchor, "repeated")]:
+                script.write_text(text, encoding="utf8")
+                with self.assertRaisesRegex(ValueError, err):
+                    check_creative(p)
+            for bad in (None, [], {}, dict(mode="auto"), dict(mode="dynamic"),
+                        dict(opening, end_anchor="。甲乙丙"), dict(opening, end_anchor="甲乙\n丙丁"),
+                        dict(opening, scene_intent=" "), dict(opening, scene_intent="门\n外")):
+                save(path, dict(pack, opening_video=bad))
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "opening_video"):
+                    validate_creative_pack(path)
+            save(path, dict(pack, opening_video={"mode": "static"}))
+            self.assertEqual(check_creative(p)["opening_video"], {"mode": "static"})
 
     def test_paid_voice_guard_and_authorized_local_repair(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -261,10 +308,63 @@ class PublishingTests(unittest.TestCase):
                     audio = Path(generate_voice(project, source, paid_authorized=True, repair=True))
                     self.assertTrue(read(audio.with_suffix('.json'))['repair'])
                     source.write_text(body.replace('回过头', '[sad]回过头'), encoding='utf-8')
-                    audio = Path(generate_voice(project, source, paid_authorized=True))
+                    send.reset_mock()
+                    key.reset_mock()
+                    with self.assertRaisesRegex(ValueError, "纯汉字.*分钟.*--allow-duration-override"):
+                        generate_voice(project, source, paid_authorized=True)
+                    send.assert_not_called()
+                    key.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, "Paid synthesis disabled"):
+                        generate_voice(project, source, paid_authorized=False, allow_duration_override=True)
+                    audio = Path(generate_voice(project, source, paid_authorized=True, allow_duration_override=True))
                     report = read(audio.with_suffix('.json'))
                     self.assertIn('[sad]回过头', report['sent_text'])
                     self.assertNotIn('第一章', report['sent_text'])
+
+    def test_cli_voice_and_plan_share_history_and_override(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from studio import main
+
+        def run(*args):
+            output = StringIO()
+            with redirect_stdout(output), patch.object(sys, "argv", ["studio.py", *map(str, args)]):
+                main()
+            return json.loads(output.getvalue())
+
+        async def synthesize(sections, profile, key, partial):
+            partial.write_bytes(b"mocked audio")
+            return "test-session"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "project"
+            run("init", p)
+            self.assertEqual(read(p/"book.json")["minutes"], 25)
+            pack = self.sample_pack()
+            save(p/"creative_pack.json", pack)
+            body = "。".join(ch["anchor_sentence"] for ch in pack["chapters"])
+            script = p/"script.md"
+            from writing import hanzi
+            script.write_text(body + "甲" * (9125 - hanzi(body)), encoding="utf8")
+            profile = read(CONFIG_PATH.parent/"voice.json")
+            history = p/"samples.json"
+            save(history, [dict(voice_id=profile["voice_id"], speed=profile["voice_settings"]["speed"],
+                                hanzi=rate, seconds=60) for rate in (290, 310, 400)])
+            opts = ["--voice-history", history]
+            plan = run("voice-plan", p, "--layout", "horizontal", *opts)
+            self.assertEqual(plan["hanzi_per_minute"], 310)
+            self.assertEqual(plan["duration_status"], "too_long")
+            args = ["voice", p, "--input", script, "--paid-authorized"]
+            with patch("studio.tool"), patch("studio.voice_api_key") as key, \
+                    patch("doubao_seed3.synthesize", side_effect=synthesize) as send, \
+                    patch("doubao_protocol.validate_audio", return_value=1500):
+                with self.assertRaisesRegex(ValueError, "9125.*29.*--allow-duration-override"):
+                    run(*args, *opts)
+                key.assert_not_called()
+                send.assert_not_called()
+                self.assertTrue(Path(run(*args, *opts, "--allow-duration-override")).is_file())
+                self.assertTrue(Path(run(*args)).is_file())
+                self.assertEqual(send.call_count, 2)
 
     def test_schema_types_and_pinned_comment_are_enforced(self):
         with tempfile.TemporaryDirectory() as tmp:

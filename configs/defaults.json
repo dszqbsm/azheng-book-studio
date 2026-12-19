@@ -28,7 +28,8 @@
   },
   "chapter_pause_seconds": 0.5,
   "subtitles": true,
-  "hanzi_per_minute": 300,
+  "hanzi_per_minute": 365,
+  "duration_guardrails": {"min_minutes": 22, "max_minutes": 28, "default_minutes": 25},
   "shot_ranges": {
     "conflict": [
       5,

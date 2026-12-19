@@ -6,7 +6,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from PIL import ImageFont
-from core import read, digest
+from core import read, digest, defaults
 from direction import CONFIG
 from publishing import read_creative_pack
 from subtitles import clean_cues, validate_short_cues
@@ -24,12 +24,17 @@ def captions(p):
     return cues
 
 
-def voice_plan(p, history=None, *, vertical=True):
+def voice_plan(p, history=None, *, vertical=True, review_audio=True):
     pack, _, sections = read_creative_pack(p, require_screen_copy=vertical)
     text = "".join(sections)
     count = len(re.findall(r"[\u4e00-\u9fff]", text))
     profile = read(CONFIG.parent/"voice.json")
     voice, speed = profile["voice_id"], profile["voice_settings"]["speed"]
+    config = defaults()
+    guard = config["duration_guardrails"]
+    lower, upper = guard["min_minutes"], guard["max_minutes"]
+    if history is None and (p/"voice_history.json").is_file():
+        history = p/"voice_history.json"
     samples = []
     for row in (read(history) if history else []):
         if row["voice_id"] == voice and row["speed"] == speed:
@@ -37,19 +42,23 @@ def voice_plan(p, history=None, *, vertical=True):
             if not math.isfinite(rate) or rate <= 0:
                 raise ValueError("Invalid voice history sample")
             samples.append(rate)
-    cpm = statistics.median(samples) if samples else read(CONFIG.parent/"defaults.json")["hanzi_per_minute"]
+    cpm = statistics.median(samples) if samples else config["hanzi_per_minute"]
+    minutes = count / cpm
+    status = "too_short" if minutes < lower else "too_long" if minutes > upper else "ok"
     state = read(p/"STORY_PROJECT.json") if (p/"STORY_PROJECT.json").exists() else {}
-    cues = captions(p) if (p/"subtitles/captions.json").exists() else []
+    cues = captions(p) if review_audio and (p/"subtitles/captions.json").exists() else []
     names = pack.get("narration_notes", {}).get("pronunciation_hints", [])
     checks = []
     for hint in names:
         term = re.split(r"[（(:：\s]", hint, 1)[0]
         checks.append({"hint": hint, "occurrences": text.count(term),
                        "listen": [[c["start"], c["end"]] for c in cues if term in c["text"]]})
-    duration = read(p/"audio/final.json")["duration"] if (p/"audio/final.json").is_file() else None
+    duration = read(p/"audio/final.json")["duration"] if review_audio and (p/"audio/final.json").is_file() else None
     result = {"hanzi": count, "matched_samples": len(samples), "hanzi_per_minute": round(cpm, 2),
-              "estimated_seconds": round(count*60/cpm, 2), "target_minutes": pack["book"].get("target_minutes"),
-              "duration_policy": state.get("duration_policy", "estimate_only"), "pronunciation": checks}
+              "estimated_seconds": round(minutes*60, 2), "estimated_minutes": round(minutes, 4),
+              "guardrail_minutes": [lower, upper], "duration_status": status,
+              "target_minutes": pack["book"].get("target_minutes", guard["default_minutes"]),
+              "duration_policy": state.get("duration_policy", "guarded"), "pronunciation": checks}
     metadata = state.get("voice_metadata")
     if duration and metadata and (p/metadata).resolve().is_relative_to(p.resolve()) and (p/metadata).is_file():
         info = read(p/metadata)

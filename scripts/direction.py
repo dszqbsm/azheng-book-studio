@@ -166,9 +166,10 @@ def report(project):
     if not board.exists():
         return result
     shots = read(board)["shots"]
+    from opening import opening_policy
     video = project / "opening/video.json"
     fps = read(CONFIG.parent/"defaults.json")["fps"]
-    opening_end = round(round(read(video)["end"]*fps)*1_000_000/fps) if video.exists() else 0
+    opening_end = round(round(read(video)["end"]*fps)*1_000_000/fps) if video.exists() and opening_policy(project).get("mode") != "static" else 0
     visible = timeline(shots, plan, opening_end, fps)
     motion = {s["id"]: name for s, _, _, name in visible}
     result["insert_seconds"] = {s["id"]: (end-start)/1_000_000 for s,start,end,name in visible if name=="video"}

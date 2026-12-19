@@ -16,6 +16,8 @@ def digest(p):
   for chunk in iter(lambda:src.read(1024*1024),b""): h.update(chunk)
  return h.hexdigest()
 def read(p): return json.loads(Path(p).read_text(encoding="utf-8-sig"))
+def defaults():
+ return read(Path(__file__).resolve().parents[1]/"configs/defaults.json")
 def is_literary(p):
  pack=Path(p)/"creative_pack.json"
  return pack.is_file() and read(pack).get("book",{}).get("collection")=="文学人间"
@@ -25,7 +27,8 @@ def save(p,data):
  if p.exists():
   h=p.parent/".history";h.mkdir(exist_ok=True);shutil.copy2(p,h/(p.name+"."+uuid.uuid4().hex))
  temp=p.with_suffix(p.suffix+".tmp");temp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8");temp.replace(p)
-def init(p,title,minutes=27):
+def init(p,title,minutes=None):
+ if minutes is None: minutes=defaults()["duration_guardrails"]["default_minutes"]
  p=Path(p).resolve()
  if p.exists(): raise ValueError("Project already exists")
  if not 20<=minutes<=30: raise ValueError("Target duration must be 20–30 minutes")
@@ -36,8 +39,10 @@ def init(p,title,minutes=27):
  return str(p)
 def record(p,stage,file,inputs):
  p=Path(p);s=read(p/"project_state.json");s["artifacts"][stage]=dict(file=str(Path(file).relative_to(p)),sha256=digest(file),inputs=inputs);save(p/"project_state.json",s)
-def status(p):
+def status(p, *, skip=()):
  p=Path(p);s=read(p/"project_state.json")
+ for stage in skip:
+  s["artifacts"].pop(stage,None)
  cache={}
  for a in s["artifacts"].values():
   changed=[]
@@ -57,7 +62,7 @@ def ingest(p,source):
  if target.exists() and target.read_text(encoding="utf-8"): save(p/"chapters"/"previous-script.json",dict(text=target.read_text(encoding="utf-8")))
  target.write_text(text,encoding="utf-8");record(p,"script",target,{})
  sentences=[s.strip() for s in re.split(r"[。！？]",text) if len(s.strip())>10]
- return dict(chapters=len(chapters),hanzi=len(re.findall(r"[\u4e00-\u9fff]",text)),target=read(p/"book.json")["minutes"]*300,repeated=list({s for s in sentences if sentences.count(s)>1}))
+ return dict(chapters=len(chapters),hanzi=len(re.findall(r"[\u4e00-\u9fff]",text)),target=read(p/"book.json")["minutes"]*defaults()["hanzi_per_minute"],repeated=list({s for s in sentences if sentences.count(s)>1}))
 def tool(name):
  v=shutil.which(name)
  if not v: raise ValueError(f"Missing dependency: {name}; configure PATH or use configured media Python")

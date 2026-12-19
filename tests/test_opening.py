@@ -67,6 +67,62 @@ class OpeningTests(unittest.TestCase):
         self.assertEqual(self.prepare()["end"], 8)
         self.assertTrue(Path(result["zip"]).exists())
 
+    def test_upstream_anchor_crosses_cues_and_cannot_be_overridden(self):
+        opening = dict(mode="dynamic", end_anchor="推开门。孩子跑了出去！", scene_intent="孩子跑出门接静帧")
+        save(self.p / "creative_pack.json", dict(opening_video=opening))
+        self.spec.pop("end_cue")
+        result = self.prepare()
+        self.assertEqual((result["end_cue"], result["end"]), (2, 19.38))
+        self.assertEqual(read(self.p / PLAN)["opening_video"], opening)
+        for wrong in (1, 3, 2.0, None):
+            self.spec["end_cue"] = wrong
+            with self.assertRaisesRegex(ValueError, "end_cue=2.*19.38"):
+                self.prepare()
+        self.spec["end_cue"] = 2
+        self.prepare()
+        opening["end_anchor"] = "他推开门"
+        save(self.p / "creative_pack.json", dict(opening_video=opening))
+        self.assertEqual(next_step(self.p), "opening-plan")
+        with self.assertRaisesRegex(ValueError, "end_cue=1"):
+            self.prepare()
+
+    def test_missing_or_repeated_caption_anchor(self):
+        save(self.p / "creative_pack.json", dict(opening_video=dict(
+            mode="dynamic", end_anchor="孩子跑了出去", scene_intent="孩子跑出门")))
+        file = self.p / "subtitles/captions.json"
+        doc = read(file)
+        for text, error in (("孩子跑回来了", "not found"), ("孩子跑了出去孩子跑了出去", "repeated")):
+            doc["cues"][1]["text"] = text
+            save(file, doc)
+            with self.assertRaisesRegex(ValueError, error):
+                self.prepare()
+
+    def test_static_skips_even_existing_opening(self):
+        self.prepare()
+        save(self.p / "creative_pack.json", {"opening_video": {"mode":"static"}})
+        self.assertEqual(next_step(self.p), "draft")
+        with self.assertRaisesRegex(ValueError, "draft --static-opening"):
+            self.prepare()
+        with self.assertRaisesRegex(ValueError, "draft --static-opening"):
+            register(self.p, self.source)
+
+    def test_hard_limit_on_legacy_and_anchored_cuts(self):
+        file = self.p / "subtitles/captions.json"
+        doc = read(file)
+        self.spec["clips"].insert(1, dict(self.spec["clips"][0], end=18))
+        for upstream in (False, True):
+            if upstream:
+                save(self.p / "creative_pack.json", dict(opening_video=dict(
+                    mode="dynamic", end_anchor="孩子跑了出去", scene_intent="孩子跑出门")))
+            for end in (24.0, 24.001):
+                doc["cues"][1]["end"] = doc["cues"][2]["start"] = end
+                save(file, doc)
+                if end == 24:
+                    self.assertEqual(self.prepare()["end"], end)
+                else:
+                    with self.assertRaisesRegex(ValueError, "24"):
+                        self.prepare()
+
     def test_bad_cuts_beats_images_and_versions(self):
         for i in (0, 3, 1.5):
             self.spec["end_cue"] = i

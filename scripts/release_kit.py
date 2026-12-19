@@ -52,8 +52,11 @@ def kit(project, manifest, target):
     data, titles, timeline, covers = validate_package(manifest)
     title = read(project/"creative_pack.json")["book"]["title"]
     chapters = "\n".join(c["timestamp"]+" "+c["title"] for c in timeline["chapters"])
-    items = [(t["platform"],t["title"]) for t in titles]
-    items += [("简介",data["description"]), ("标签"," ".join(data["tags"])), ("章节时间",chapters),
+    tags = " ".join(data["tags"])
+    items = [("抖音发布文案（极简）", data["titles"]["douyin"] + "\n" + tags)]
+    items.extend((t["platform"], t["title"]) for t in titles)
+    items += [("简介",data["description"]), ("标签",tags),
+              ("简介和标签",data["description"] + "\n\n" + tags), ("章节时间",chapters),
               ("置顶评论",data["pinned_comment"]), ("合集",data["collection"]["name"])]
     literary = data["collection"]["name"] == "文学人间"
     if literary:
@@ -79,9 +82,8 @@ def kit(project, manifest, target):
                 md = md.replace(src.as_posix(),file)
         if md is not None:
             (folder/"发布包.md").write_text(md,encoding="utf8")
-        (folder/"复制文案.txt").write_text("\n\n".join(k+"\n"+v for k,v in items),encoding="utf-8-sig")
-        items.insert(6,("简介和标签",data["description"]+"\n\n"+" ".join(data["tags"])))
-        (folder/"发布文案.html").write_text(offline_page(title,items,names),encoding="utf8")
+        (folder/"复制文案.txt").write_text("\n\n".join(k+"\n"+v for k,v in items),encoding="utf-8-sig",newline="\n")
+        (folder/"发布文案.html").write_text(offline_page(title,items,names),encoding="utf8",newline="\n")
         staged = Path(temp)/"kit.zip"
         with ZipFile(staged,"x",compression=ZIP_DEFLATED) as z:
             for file in sorted(folder.iterdir()):

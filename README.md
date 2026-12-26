@@ -34,8 +34,8 @@
 5. **章节与发布总装：** `chapter-timeline` 将校正后的真实词元对齐章锚点，剪映和发布包共用这份表。发布包继承锁定的上游文字并输出置顶评论。草稿的「阿正」竖印覆盖完整视频。
 6. **由 Gemini 指定开场边界。** `creative_pack.json` 的 `opening_video.end_anchor` 锁定结束句，`opening-plan` 从真实字幕定位，建议 12–20 秒，硬上限 24 秒。按需生成最多 3 组 10 秒素材。上游选 `static` 时跳过开场制作。[动态开场流程与示例](modules/opening-video/GUIDE.md)
 7. **剪映默认竖屏。** `configs/defaults.json` 的 `default_layout: "vertical"` 生成 1080×1920、30 fps 草稿，动态开场后恢复原 16:9 分镜和真实时间轴。画幅上下使用对称渐变，可按作品选择五种色调，默认暖棕，章节条上沿与视频下沿各有一条 4 px 暖金线，下置 8.5 号暖白字幕。竖屏章节条最多排两行，放不下时只精简屏幕章名，发布包沿用完整章名。底部按 `book.collection` 从 `assets/badges/` 加载文学人间、正史权谋或处世古籍的透明 PNG。竖屏交接必须有三行 `screen_copy`，两行标题各至多 15 字、栏目语至多 14 字，各行非空且首尾无空白。需要 1920×1080 原生横屏时，指定 `--layout horizontal`。[剪辑指南](modules/video-editing/GUIDE.md)
-8. **按故事运镜，全程固定古琴。** 定下角色造型和光色，再按事件切镜。默认试片 6 镜，逐张验收。横移和偏移推进保留可编辑的 X、Y 关键帧，纵向中心固定。草稿验收逐镜核对位置和缩放。全程使用立体声《养心安神曲（古琴）》−32 dB，保留必要的环境音效和已确认的正文动态镜头。
-9. **核验随版本走。** 拆字幕只认原音词元，图片验收绑定具体文件，发布包保留双封面摘要。导出成片后可查黑帧、长静止、静音和音画偏移。复盘仅记录用户提供的实测数据。
+8. **按故事运镜，全程固定古琴。** 定下角色造型和光色，再按事件切镜。按参考依赖连续出图，整期出齐后做一次全片近似画面对照，用户集中看图。横移和偏移推进保留可编辑的 X、Y 关键帧，纵向中心固定。草稿验收逐镜核对位置和缩放。全程使用立体声《养心安神曲（古琴）》−32 dB，保留必要的环境音效和已确认的正文动态镜头。
+9. **核验随版本走。** 拆字幕只认原音词元，用户验图结果绑定整版分镜，发布包保留双封面摘要。导出成片后可查黑帧、长静止、静音和音画偏移。复盘仅记录用户提供的实测数据。
 
 ## 选择本期配音
 
@@ -71,25 +71,27 @@ PY scripts/studio.py chapter-timeline PROJECT --input PROJECT/subtitles/reviewed
 PY scripts/studio.py storyboard PROJECT --input cues.json --style historical-realism
 PY scripts/studio.py direction PROJECT
 PY scripts/studio.py queue PROJECT
-# 使用本期选定的生图方式。每批生成后绑定、目视验收和更新队列
+# 持续生成，按参考依赖或存盘进度批量绑定。image-bind 会刷新工作清单
 PY scripts/studio.py image-bind PROJECT --input 绑定.json
-PY scripts/studio.py image-audit PROJECT --input 逐镜复核.json
-# 全镜验收后，按上游锚点编写逐秒方案。static 模式跳过下面三条 opening 命令
-PY scripts/studio.py images PROJECT
+# 出齐后一次比对全片。将原图目录、镜数和有疑似项时的对照页交用户
+PY scripts/studio.py image-audit PROJECT
+# 仅动态开场需要 opening 系列命令，素材包可随分镜交接
 PY scripts/studio.py opening-plan PROJECT --input PROJECT/opening/brief.json
+# 用户看图后说继续时，助手填写本次 comparison.report 的实际路径
+PY scripts/studio.py image-confirm PROJECT --input PROJECT/images/comparisons/本版摘要.json
 PY scripts/studio.py opening-review PROJECT --input PROJECT/opening/回传.json
 # Gemini 回传并剪辑验收后登记纯画面。没有独立环境声时省略 --ambience 及其路径
 PY scripts/studio.py opening-video PROJECT --input PROJECT/opening/cut.mp4 --ambience PROJECT/opening/effects.wav
 PY scripts/studio.py draft PROJECT
-PY scripts/studio.py draft-audit PROJECT
-# 需要横屏时对 draft 命令加 --layout horizontal，核验后用 install-draft 安装到新目录
+# 需要横屏时对 draft 命令加 --layout horizontal。安装命令自带源稿和安装稿核验
+PY scripts/studio.py install-draft PROJECT --output 剪映草稿库下的新目录
 PY scripts/studio.py runtime-label PROJECT
 # 按封面指南独立出两张图，将路径写入发布包配置。先查看缩略图及角标，再交付
 PY scripts/publishing.py PROJECT/publishing/package_v01.json --cover-review --output PROJECT/cover/review_v01.png
 PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01
 ```
 
-上游选择 `static` 时直接执行 `draft PROJECT`。旧包未提供 `opening_video` 时沿用项目配置和手写 `end_cue`。用户明确要求只导出静帧时可以使用 `draft PROJECT --static-opening`，保留原开场文件。命令行负责本地打包、校验和草稿总装，不直接请求 Gemini 服务。
+上游选择 `static` 时，用户看图确认后直接执行 `draft PROJECT`。旧包未提供 `opening_video` 时沿用项目配置和手写 `end_cue`。用户明确要求只导出静帧时可以使用 `draft PROJECT --static-opening`，保留原开场文件。命令行负责本地打包、校验和草稿总装，不直接请求 Gemini 服务。
 
 ## 测试与依赖
 

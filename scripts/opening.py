@@ -81,7 +81,8 @@ def prepare(project, source):
     policy = opening_policy(p)
     require_dynamic(policy)
     spec = read(source)
-    board = images(p)
+    # Include the opening materials with the single full-set handoff.
+    board = images(p, for_opening_plan=True)
     audio = read(p / "audio/final.json")
     captions = clean_cues(read(p / CAPTIONS))
     inputs = {key: digest(p / key) for key in ("script.md", "audio/final.json", CAPTIONS, "storyboard.json")}

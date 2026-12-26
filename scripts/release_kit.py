@@ -7,11 +7,10 @@ import json
 import math
 import re
 import shutil
-from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from core import read, digest, save
-from publishing import render_package, validate_package
+from core import read, digest, save, delivery_staging
+from publishing import package_markdown, validate_package
 
 
 def offline_page(title, items, covers):
@@ -67,10 +66,10 @@ def kit(project, manifest, target):
     archive = target.parent/(target.name+".zip")
     if archive.exists() or target.exists() or not target.parent.is_dir():
         raise ValueError("Choose a new folder and ZIP name under an existing parent")
-    with TemporaryDirectory(dir=target.parent) as temp:
-        folder = Path(temp)/"files"
+    with delivery_staging(target.parent) as temp:
+        folder = temp/"files"
         folder.mkdir()
-        md = None if literary else render_package(manifest)
+        md = None if literary else package_markdown(data, titles, timeline, covers)
         names = {}
         for ratio, src in covers.items():
             file = "cover_"+ratio.replace(":","x")+src.suffix.lower()
@@ -84,7 +83,7 @@ def kit(project, manifest, target):
             (folder/"发布包.md").write_text(md,encoding="utf8")
         (folder/"复制文案.txt").write_text("\n\n".join(k+"\n"+v for k,v in items),encoding="utf-8-sig",newline="\n")
         (folder/"发布文案.html").write_text(offline_page(title,items,names),encoding="utf8",newline="\n")
-        staged = Path(temp)/"kit.zip"
+        staged = temp/"kit.zip"
         with ZipFile(staged,"x",compression=ZIP_DEFLATED) as z:
             for file in sorted(folder.iterdir()):
                 z.write(file,file.name)

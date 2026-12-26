@@ -1,4 +1,6 @@
 import json, hashlib, uuid, shutil, subprocess, re, math
+from contextlib import contextmanager
+import os
 from pathlib import Path
 
 DEFAULT_IMAGE_ASPECT_RATIO = "16:9"
@@ -21,6 +23,20 @@ def defaults():
 def is_literary(p):
  pack=Path(p)/"creative_pack.json"
  return pack.is_file() and read(pack).get("book",{}).get("collection")=="文学人间"
+
+@contextmanager
+def delivery_staging(parent):
+ """Stage only deliverables. A Windows rename preserves the staging ACL."""
+ parent=Path(parent).resolve()
+ stage=parent/(".delivery-"+uuid.uuid4().hex)
+ # Inherit the destination's normal Windows permissions, even under a worker account.
+ stage.mkdir(mode=0o777 if os.name=="nt" else 0o700)
+ try:
+  yield stage
+ finally:
+  if stage.resolve().parent!=parent:
+   raise ValueError("Unexpected delivery staging path")
+  shutil.rmtree(stage)
 
 def save(p,data):
  p=Path(p);p.parent.mkdir(parents=True,exist_ok=True)
@@ -129,7 +145,7 @@ def image_ratio_parts(ratio):
   raise ValueError("Image aspect ratio must have the form width:height")
  return tuple(map(int,ratio.split(":")))
 
-def images(p):
+def images(p, *, for_opening_plan=False):
  from PIL import Image
  p=Path(p);b=read(p/"storyboard.json");validate(b)
  hashes={}
@@ -150,8 +166,9 @@ def images(p):
     if abs(im.width*height-im.height*width)>max(width,height):
      raise ValueError(f"Image aspect ratio mismatch: {s['id']} ({im.width}x{im.height}, expected {b['image_aspect_ratio']})")
  if b.get("visual_review_required") or (p/"images/review.json").is_file():
-  from art_review import inventory
-  report=inventory(p)
-  if report["counts"].get("approved",0)!=len(b["shots"]):
-   raise ValueError("Visual review incomplete. Run studio.py image-audit.")
+  from art_review import inventory, ready_for_draft
+  report=inventory(p,verified={sid:key for key,sid in hashes.items()})
+  if not (ready_for_draft(report)
+          or (for_opening_plan and report["comparison"] and not report["paused"])):
+   raise ValueError("Visual review incomplete. Run image-audit, then image-confirm after user approval.")
  return b

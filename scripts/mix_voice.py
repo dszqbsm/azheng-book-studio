@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import wave
 
-from core import digest, read, tool
+from core import delivery_staging, digest, read, tool
 
 
 OUTPUT_RATE = 48000
@@ -110,7 +110,8 @@ def render_mix(narration, music, output, *, score=None):
 
     output_frames = frames * (OUTPUT_RATE // rate)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="voice_mix_", dir=output.parent) as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="voice_mix_", dir=output.parent) as temp_dir, \
+            delivery_staging(output.parent) as delivery:
         temp = Path(temp_dir)
         music_pcm = temp / "music.wav"
         run(ffmpeg, "-v", "error", "-xerror", "-i", str(music), "-map", "0:a:0", "-ar",
@@ -148,7 +149,7 @@ def render_mix(narration, music, output, *, score=None):
             + effects + "[voice][music]" + "".join(labels)
             + f"amix=inputs={2+len(labels)}:duration=first:normalize=0[out]"
         )
-        staged = temp / "delivery.wav"
+        staged = delivery / "delivery.wav"
         run(ffmpeg, "-v", "error", "-xerror", "-i", str(narration), *music_inputs,
             "-filter_complex", filters, "-map", "[out]", "-c:a", "pcm_s16le", str(staged))
         if wave_info(staged) != (2, 2, OUTPUT_RATE, output_frames):

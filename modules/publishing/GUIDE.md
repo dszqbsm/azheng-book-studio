@@ -67,6 +67,6 @@
    - 章节名和锚点原样匹配上游，时间严格递增，时间表绑定最终音频、文稿和交接包的哈希；
    - 置顶评论合规性；
    - 3:4（1080×1440）与 4:3（1440×1080）两张封面实际像素尺寸。
-4. 运行 `PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`，交付核验后的目录与 ZIP。平台发布由用户完成。
+4. 运行 `PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`，一次完成文案与封面校验、组装和 ZIP 内容比对。没有变更或异常时直接交付该目录与 ZIP。平台发布由用户完成。
 
 已交付的旧期次保留原有 JSON、Markdown 和成图。按新版重做时由上游确认新交接包与旧作导流，另存新版本。

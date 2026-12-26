@@ -20,7 +20,7 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
 
 ## 文学人间的两个检查点
 
-交接包的 `book.collection` 为「文学人间」时优先执行[精简流程](modules/production/GUIDE.md#文学人间)。用户第一次看全部分镜原图，第二次看已安装的剪映草稿和发布包。需要用户在 Gemini 生成开场时并入第一次交接。试片、混音、字幕、封面和开场由助手内部核验。缺少必要输入或费用授权才单独提出。其他合集沿用原有流程。
+交接包的 `book.collection` 为「文学人间」时优先执行[精简流程](modules/production/GUIDE.md#文学人间)。用户第一次看全部分镜原图，第二次看已安装的剪映草稿和发布包。需要用户在 Gemini 生成开场时并入第一次交接。助手负责混音、字幕、封面和开场核验。各合集均采用下面的集中验图流程。缺少必要输入或费用授权才单独提出。其他合集沿用原有流程。
 
 ## 端到端标准执行流
 
@@ -46,7 +46,8 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
    - 先确定本期画风，在 direction.json 写下色彩、光线、意象和首尾动作，在角色表记录年龄、造型与参考镜。先写每镜新增事件，再用 cut_after 标记真实切点。用 `direction PROJECT` 查景别、长镜和运镜。以动作为主，穿插反应、物件和空镜。
    - `storyboard PROJECT --input cues.json --style 画风` 按真实 cue 边界动态聚合；每镜必须带来可辨认的新画面信息，禁止跨镜复用同一成图；记录 `research/visual-bible.json`。
    - 文学人间新项目默认 Codex 内置生图，其他合集实际生图前请用户选择 `codex` 或 `devpool`（已确认或续跑时直接复用），用 `image-backend PROJECT --backend codex|devpool` 登记。分镜默认 16:9 横图。见 [生图指南](modules/image-generation/GUIDE.md)。
-   - 先用 `queue PROJECT` 排代表性试片，默认 6 镜。依次 `image-bind` 和 `image-audit`，逐张看手脚、身体、互动、造型连续性与叙事信息。按 worklist 续跑，全片查重复和疑似近似镜。成图回填后执行 `images PROJECT`，通过后默认进入动态开场。只要求配图或指定试图数量时遵从用户范围。
+   - 执行 `queue PROJECT`，按人物参考依赖连续完成全部缺图。逐张保存，用 `image-bind` 批量登记，直接使用刷新的工作清单。没有默认试片停点，不逐张验图、逐批出缩略图或主动重画。用户限定范围时按指定数量执行。
+   - 全片齐备后执行一次 `image-audit PROJECT`。保留跨段近似图片视觉对比，只并排复看候选对。交付原图目录、镜数和有候选时的对照页，由用户统一验图。只按反馈镜号换版。用户确认本版或说继续后，助手用 `image-confirm PROJECT --input 本版对照报告.json` 登记。未经确认不得代填检查通过。详见[制作手册](modules/production/GUIDE.md)。
 5. **动态开场与双比例封面**
    - 先读 `creative_pack.json` 中上游 Gemini 的 `opening_video`。静帧模式跳过开场制作。动态模式按 `scene_intent` 编排，执行 `opening-plan PROJECT --input PROJECT/opening/brief.json` 自动定位 `end_anchor` 末字所在短字幕，禁止改切点。建议 12–20 秒，硬上限 24 秒。旧包保留手写字幕序号。[开场指南](modules/opening-video/GUIDE.md)
    - Gemini 每次按 10 秒素材规划，最多 3 组，同一人物的连续表演尽量放在一次生成中。交付给用户分组生成，回传后 Agent 用 `opening-review` 核对来源、可用区间和切点，复看前三秒和跨组表演，验片剪辑并核对原混音和静帧衔接。文学人间省去预览文件。以 `opening-video PROJECT --input 纯画面.mp4 [--ambience 独立环境声.wav]` 登记成片。待回传时可先完成封面。
@@ -55,7 +56,7 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
    - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。按动作选推拉、横移、偏向主体或静止，尾镜收住淡暗。高潮或结尾可选用已确认的等长纯画面插入镜头。上游指定静帧时自动跳过动态开场，用户另行要求纯静帧时加 `--static-opening`。竖屏使用对称框架（默认暖棕，可随作品选色）、紧贴章节条上沿与视频下沿的两条 4 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
    - 竖屏章节条按各章实际宽度排一至两行。需要第三行时优先省去「结语：」等前缀。仍然放不下时，Agent 在本期 `book.json` 的 `vertical_chapter_labels` 中补充短名并重新导出，核验最窄章和末章。保留原章名、时间轴和发布文案。
    - 保留横移和偏移推进的原生运镜。静态位置归零，起点和终点同步写 X、Y，固定画面纵向中心。发现抖动时检查相邻帧和坐标，修复后保留原方向、幅度和时长。
-   - 用 `draft-audit PROJECT` 核对 `pan_focus_checked` 与运镜方案，验收后用 `install-draft PROJECT --output 草稿库下的新目录` 安装。不覆盖旧版，文件校验与剪映内预览分开说明。
+   - 用 `install-draft PROJECT --output 草稿库下的新目录` 一次完成源稿核验、安装与复核，核对返回的 `pan_focus_checked` 与运镜方案。仅单独验稿或排错时另跑 `draft-audit`。不覆盖旧版，文件校验与剪映内预览分开说明。
    - 准备发布包 `PROJECT/publishing/package_v01.json`，用 `"creative_pack": "creative_pack.json"` 继承只读文案。文学人间直接核对两张封面，其他合集用 `publishing.py --cover-review` 核对后再组装。
      `PY /技能绝对路径/scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`
    - 发布包保留四平台文案、章节、合集、置顶评论与两张封面。抖音只复制首块「抖音发布文案（极简）」，第一行原始标题，第二行 5 个标签，不拼简介。不自动上传或发布。见[发布指南](modules/publishing/GUIDE.md)。

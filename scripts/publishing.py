@@ -441,7 +441,10 @@ def render_cover_review(path):
 
 
 def render_package(path):
-    data, titles, chapters, covers = validate_package(path)
+    return package_markdown(*validate_package(path))
+
+
+def package_markdown(data, titles, chapters, covers):
     lines = ['# 发布包', '', '## 四平台标题', '']
     lines += [f"- {t['platform']}（{t['characters']}字）：{t['title']}" for t in titles]
     lines += ['', '## 简介', '', data['description'], '', '## 推荐标签', '', ' '.join(data['tags']), '', '## 章节', '', '```text']

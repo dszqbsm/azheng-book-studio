@@ -1,6 +1,8 @@
-"""Art review sits beside the storyboard. An approval belongs to one file version only."""
+"""Continuous image generation, then one versioned comparison and user handoff."""
 from collections import Counter
 from difflib import SequenceMatcher
+from html import escape
+from urllib.parse import quote
 import re
 
 from PIL import Image
@@ -8,6 +10,7 @@ from core import read, save, digest, validate
 from direction import CONFIG
 
 LOG = "images/review.json"
+USABLE = {"generated", "approved"}
 CHECKS = {
     "hands": "左右手、手指数、握持与遮挡",
     "body": "脸和后脑、肢体数量、腿脚、关节、重心与地面接触",
@@ -72,6 +75,116 @@ def bound_image(p, shot):
     return path
 
 
+def similarity(p, shots, cfg):
+    """Compare all pairs, including non-adjacent shots. Never decide a redraw."""
+    signatures, events, issues = {}, {}, []
+    for shot in shots:
+        sid = shot["id"]
+        file = bound_image(p, shot)
+        if file:
+            bits, light = fingerprint(file)
+            for other, (prior, mean) in signatures.items():
+                distance = (bits ^ prior).bit_count()
+                if distance <= cfg["max_dhash_distance"] and abs(light - mean) < 24:
+                    issues.append(["similar_image", other, sid, distance])
+            signatures[sid] = (bits, light)
+        event = re.sub(r"\W", "", shot.get("event") or shot.get("narration", ""))
+        if event:
+            for other, previous in events.items():
+                matcher = SequenceMatcher(None, previous, event, autojunk=False)
+                if matcher.quick_ratio() >= cfg["event_similarity"] and matcher.ratio() >= cfg["event_similarity"]:
+                    issues.append(["similar_event", other, sid])
+            events[sid] = event
+    return issues
+
+
+def comparison_page(rows, issues):
+    """Link only flagged pairs to their local originals. No per-shot thumbnails."""
+    pairs = {}
+    for reason, left, right, *score in issues:
+        label = f"画面近似 · 差值 {score[0]}" if reason == "similar_image" else "事件相似"
+        pairs.setdefault((left, right), []).append(label)
+    parts = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width, initial-scale=1">',
+             '<title>全片近似画面对照</title><style>body{margin:3% auto;max-width:1280px;'
+             'padding:0 3%;background:#15191e;color:#eee;font:16px/1.6 system-ui}'
+             'h1{font-size:1.5rem}h2{font-size:1rem;color:#f4c785}section{display:flex;gap:2%}'
+             'figure{width:49%;margin:0}img{width:100%;display:block}figcaption{padding:.4em 0}'
+             '</style><body><h1>全片近似画面对照</h1>',
+             f'<p>共 {len(rows)} 镜，列出 {len(pairs)} 对候选。点击查看原图，按镜号反馈要重画的画面。</p>']
+    for ids, reasons in pairs.items():
+        parts.append('<h2>' + ' · '.join(reasons) + '</h2><section>')
+        for sid in ids:
+            href = '../../' + quote(rows[sid]['image'].replace('\\', '/'))
+            parts.append(f'<figure><a href="{href}"><img loading="lazy" src="{href}" alt="{escape(sid)}">'
+                         f'</a><figcaption>{escape(sid)}</figcaption></figure>')
+        parts.append('</section>')
+    return ''.join(parts) + '</body></html>'
+
+
+def comparison_path(version):
+    return f"images/comparisons/{version}.json"
+
+
+def current_comparison(p, version, cfg):
+    name = comparison_path(version)
+    path = p/name
+    if not path.is_file():
+        return None
+    report = read(path)
+    if report["board_sha256"] != version or report["settings"] != cfg:
+        return None
+    preview = path.with_suffix(".html") if report["issues"] else None
+    if preview and not preview.is_file():
+        return None
+    return {"report": name, "preview": preview.relative_to(p).as_posix() if preview else None,
+            "pairs": len({(a,b) for _,a,b,*_ in report["issues"]})}
+
+
+def audit(p, change=None):
+    """Only compare after the complete set has been bound, once per version."""
+    if change is not None:
+        review_update(p, change)
+    work = inventory(p)
+    version = work["board_sha256"]
+    if version and change is None and not work["paused"]:
+        path = p/comparison_path(version)
+        cfg = read(CONFIG)["images"]
+        if not work["comparison"]:
+            findings = similarity(p, read(p/"storyboard.json")["shots"], cfg)
+            save(path, {"board_sha256": version, "settings": cfg, "issues": findings})
+            if findings:
+                path.with_suffix(".html").write_text(comparison_page(work["shots"], findings), encoding="utf8")
+            work["comparison"] = current_comparison(p, version, cfg)
+        work["issues"].extend(read(path)["issues"])
+    queue(p, work)
+    return work
+
+
+def confirm(p, report):
+    """Record an explicit user decision for the exact comparison they saw."""
+    from core import status
+    work = inventory(p)
+    comparison = work["comparison"]
+    if work["paused"] or not comparison or report.resolve() != (p/comparison["report"]).resolve():
+        raise ValueError("Run image-audit and confirm the current complete image set")
+    if not status(p)["artifacts"]["storyboard"]["valid"]:
+        raise ValueError("Stale storyboard inputs")
+    version = work["board_sha256"]
+    log = load_log(p)
+    if not work["user_confirmed"]:
+        log["confirmed_board_sha256"] = version
+        save(p/LOG, log)
+        work["user_confirmed"] = True
+    state_file = p/"STORY_PROJECT.json"
+    if state_file.is_file():
+        state = read(state_file)
+        if state.get("images_checked_by_user") != version:
+            save(state_file, {**state, "images_checked_by_user": version})
+    queue(p, work)
+    return {"images_checked_by_user": version, "total": work["total"]}
+
+
 def review_update(p, change):
     """Record visual judgements. Never mark a generated file reviewed automatically."""
     if not isinstance(change,dict) or not change or set(change)-{"paused","reviews"}:
@@ -96,6 +209,8 @@ def review_update(p, change):
             raise ValueError(f"Review the visible event: {sid}")
         if row["state"] == "redo" and not str(row.get("reason", "")).strip():
             raise ValueError(f"Record the redraw reason: {sid}")
+        if row["state"] == "redo":
+            log.pop("confirmed_board_sha256", None)
         history = log["reviews"].setdefault(sid, [])
         entry = {**row, "file": shots[sid]["image"]}
         if not history or history[-1] != entry:
@@ -104,7 +219,7 @@ def review_update(p, change):
         save(p/LOG, log)
 
 
-def inventory(p, *, compare=False):
+def inventory(p, *, compare=False, verified=None):
     board = read(p/"storyboard.json")
     validate(board)
     shots = board["shots"]
@@ -117,17 +232,18 @@ def inventory(p, *, compare=False):
     legacy = {}
     if manifest and (p/manifest).resolve().is_relative_to(p.resolve()) and (p/manifest).is_file():
         legacy = read(p/manifest).get("adopted", {})
-    rows, hashes, signatures, events = {}, {}, {}, {}
+    rows, hashes = {}, {}
     issues = []
     for shot in shots:
         sid = shot["id"]
         file = bound_image(p, shot)
-        key = digest(file) if file else None
+        key = (verified[sid] if verified is not None else digest(file)) if file else None
         history = log["reviews"].get(sid, [])
         row = history[-1] if history else {}
         decision = "pending"
         if key:
-            decision = "review"
+            # A checked file is usable as a reference, but has no visual verdict.
+            decision = "generated" if shot.get("image_sha256") == key else "review"
             if row and row.get("sha256") == key:
                 decision = row["state"]
             elif (not row and not board.get("visual_review_required") and
@@ -139,21 +255,6 @@ def inventory(p, *, compare=False):
             if key in hashes:
                 issues.append(["duplicate", hashes[key], sid])
             hashes[key] = sid
-            if compare:
-                bits, light = fingerprint(file)
-                for other, (prior, mean) in signatures.items():
-                    distance = (bits ^ prior).bit_count()
-                    if distance <= cfg["max_dhash_distance"] and abs(light-mean) < 24:
-                        issues.append(["similar_image", other, sid, distance])
-                signatures[sid] = (bits, light)
-        if compare:
-            event = re.sub(r"\W", "", shot.get("event") or shot.get("narration", ""))
-            if event:
-                for other, previous in events.items():
-                    matcher = SequenceMatcher(None, previous, event, autojunk=False)
-                    if matcher.quick_ratio() >= cfg["event_similarity"] and matcher.ratio() >= cfg["event_similarity"]:
-                        issues.append(["similar_event", other, sid])
-                events[sid] = event
         rows[sid] = {"state": decision, "sha256": key, "image": shot.get("image"),
                      "replaced": list(dict.fromkeys(r["file"] for r in history if r["sha256"] != key))}
         if decision == "redo":
@@ -161,21 +262,35 @@ def inventory(p, *, compare=False):
     by_id = {s["id"]: s for s in shots}
     for sid in order:
         refs = by_id[sid].get("planned_reference_shots", [])
-        rows[sid]["blocked_by"] = [ref for ref in refs if rows[ref]["state"] != "approved"]
-        rows[sid]["references"] = [rows[ref]["image"] for ref in refs if rows[ref]["image"]]
-    sample_pending = any(rows[sid]["state"] != "approved" for sid in sample)
-    active = sample if sample_pending else order
-    jobs = [sid for sid in active if not rows[sid]["blocked_by"] and rows[sid]["state"] in ("pending","redo")]
-    return {"pilot": sample, "pilot_pending": sample_pending, "paused": log["paused"],
+        rows[sid]["blocked_by"] = [ref for ref in refs if rows[ref]["state"] not in USABLE]
+        rows[sid]["references"] = [rows[ref]["image"] for ref in refs if rows[ref]["state"] in USABLE]
+    # Keep the suggested sample for explicit preview requests, never as a barrier.
+    jobs = [sid for sid in order if not rows[sid]["blocked_by"] and rows[sid]["state"] in ("pending","redo")]
+    ready = not issues and all(r["state"] in USABLE for r in rows.values())
+    version = digest(p/"storyboard.json") if ready else None
+    comparison = current_comparison(p, version, cfg) if ready else None
+    confirmed = bool(version and version == log.get("confirmed_board_sha256"))
+    if compare:
+        issues.extend(similarity(p, shots, cfg))
+    return {"pilot": sample, "pilot_pending": False, "paused": log["paused"],
+            "board_sha256": version, "comparison": comparison, "user_confirmed": confirmed,
+            "whole_set_review": log.get("review_mode") == "whole_set",
             "counts": dict(Counter(r["state"] for r in rows.values())), "total": len(rows),
             "next_shots": [] if log["paused"] else jobs, "issues": issues, "shots": rows,
             "checks": CHECKS}
 
 
-def queue(p):
+def ready_for_draft(work):
+    # Preserve archived, fully reviewed projects without requiring another handoff.
+    return work["user_confirmed"] or (
+        not work["whole_set_review"] and work["counts"].get("approved", 0) == work["total"])
+
+
+def queue(p, review=None):
     board = read(p/"storyboard.json")
     shots = {s["id"]: s for s in board["shots"]}
-    review = inventory(p)
+    if review is None:
+        review = inventory(p)
     jobs = []
     bible = p/"research/visual-bible.json"
     roles = {row["id"]:row for row in read(bible).get("roles", [])} if bible.is_file() else {}
@@ -190,10 +305,15 @@ def queue(p):
                      "references": review["shots"][sid]["references"],
                      "reason": review["shots"][sid].get("reason")})
     # Older releases may bind images/queue.json as immutable provenance.
-    save(p/"images/worklist.json", {"jobs": jobs, **review})
+    worklist = {"jobs": jobs, **review}
+    path = p/"images/worklist.json"
+    if not path.exists() or read(path) != worklist:
+        save(path, worklist)
     inputs = read(p/"project_state.json")["artifacts"].get("storyboard", {}).get("inputs", {})
     if not any(k.replace("\\", "/") == "images/queue.json" for k in inputs):
-        save(p/"images/queue.json", jobs)
+        path = p/"images/queue.json"
+        if not path.exists() or read(path) != jobs:
+            save(path, jobs)
     return jobs
 
 
@@ -209,6 +329,7 @@ def bind(p, files):
     if not files:
         raise ValueError("No assets to bind")
     log = load_log(p)
+    verified = {}
     for sid, name in files.items():
         if sid not in lookup or not isinstance(name,str):
             raise ValueError(f"Unknown image request: {sid}")
@@ -220,23 +341,33 @@ def bind(p, files):
             if min(im.size)<64 or abs(im.width*height-im.height*width)>max(width,height):
                 raise ValueError(f"Invalid image dimensions: {sid}")
             im.verify()
+        key = digest(file)
         old = shot.get("image")
         rel = file.relative_to(p.resolve()).as_posix()
-        if old and ((p/old).resolve()==file or ((p/old).is_file() and digest(p/old)==digest(file))):
-            raise ValueError(f"Use a new versioned filename for {sid}")
         if old:
-            log["reviews"].setdefault(sid,[]).append(
-                {"state":"replaced","file":old,"sha256":shot.get("image_sha256") or digest(p/old)})
-        shot.update(image=rel,image_sha256=digest(file),status="review")
+            previous = bound_image(p, shot)
+            old_key = digest(previous)
+            history = log["reviews"].get(sid, [])
+            if previous == file or old_key == key:
+                raise ValueError(f"Use a new versioned filename for {sid}")
+            if not history or history[-1]["state"] != "redo" or history[-1]["sha256"] != old_key:
+                raise ValueError(f"Record the user's redo request for {sid} before replacing it")
+            history.append({"state":"replaced","file":old,"sha256":old_key})
+        shot.update(image=rel,image_sha256=key,status="generated")
+        verified[sid] = key
     hashes=set()
     for shot in board["shots"]:
         asset = bound_image(p,shot)
         if asset:
-            key=digest(asset)
+            key=verified.get(shot["id"]) or digest(asset)
             if key in hashes or (shot.get("image_sha256") and key!=shot["image_sha256"]):
                 raise ValueError("Duplicate or altered image: "+shot["id"])
             hashes.add(key)
-    save(p/LOG,log)
+            verified[shot["id"]] = key
+    log["review_mode"] = "whole_set"
+    log.pop("confirmed_board_sha256", None)
+    if not (p/LOG).is_file() or read(p/LOG) != log:
+        save(p/LOG,log)
     save(p/"storyboard.json",board)
     record(p,"storyboard",p/"storyboard.json",item["inputs"])
-    return queue(p)
+    return queue(p, inventory(p, verified=verified))

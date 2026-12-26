@@ -12,13 +12,13 @@ def mismatches(root, files):
 
 COMMANDS = (
     "dashboard","direction","voice-backend","voice-plan","caption-align","caption-register","caption-audit","caption-apply","image-bind","image-audit",
-    "opening-review","draft-audit","install-draft","video-qc","publish-kit","performance","collect-data",
+    "image-confirm","opening-review","draft-audit","install-draft","video-qc","publish-kit","performance","collect-data",
 )
 
 
 def dashboard(p):
     """Use live artifacts, not a manually updated progress counter."""
-    from art_review import inventory
+    from art_review import inventory, ready_for_draft
     from publishing import validate_package
     from opening import STAGES, opening_policy
     policy = opening_policy(p)
@@ -53,10 +53,17 @@ def dashboard(p):
     if (p/"storyboard.json").is_file():
         try:
             work=inventory(p)
-            result["images"]={k:work[k] for k in ("total","counts","paused","pilot_pending","issues")}
+            result["images"]={k:work[k] for k in ("total","counts","paused","pilot_pending","issues",
+                                                   "comparison","user_confirmed")}
             result["images"]["next_shots"]=work["next_shots"][:8]
-            complete=work["total"]==work["counts"].get("approved",0) and not work["issues"]
-            stages["images"]="ready" if complete else "paused" if work["paused"] else "review"
+            if ready_for_draft(work) and not work["issues"]:
+                stages["images"]="ready"
+            elif work["paused"]:
+                stages["images"]="paused"
+            elif work["board_sha256"]:
+                stages["images"]="awaiting_user" if work["comparison"] else "compare"
+            else:
+                stages["images"]="generating" if work["next_shots"] and not work["issues"] else "review"
         except (ValueError,OSError) as error:
             stages["images"]="review"
             result["image_error"]=str(error)
@@ -101,18 +108,26 @@ def dashboard(p):
     if "draft" in items and stages.get("images")!="ready":
         stages["draft"]="stale"
         stale.setdefault("draft",[]).append("images")
+    image_step = {"generating": "queue", "compare": "image-audit",
+                  "awaiting_user": "image-confirm"}.get(stages.get("images"), "image-audit / queue")
     steps = [("script","script"),("creative_pack","check-creative"),("audio","voice-plan"),
              ("captions","asr / caption-align / caption-register"),("chapter_timeline","chapter-timeline"),
-             ("storyboard","storyboard"),("images","image-audit / queue")]
-    if not static and (policy or read(p/"book.json").get("dynamic_opening") or "opening_plan" in items):
+             ("storyboard","storyboard"),("images",image_step)]
+    need_opening = not static and (policy or read(p/"book.json").get("dynamic_opening") or "opening_plan" in items)
+    if need_opening:
         steps.extend([("opening_plan","opening-plan"),("opening_video","opening-review / opening-video")])
     literary = is_literary(p)
     steps.append(("draft", "draft"))
     steps.append(("package", "publish-kit" if literary else "cover-review / publish-kit"))
     pending = next((cmd for stage,cmd in steps if stages.get(stage) not in
                     ("ready","present","validated")), None)
+    if pending == "image-confirm":
+        result["checkpoint"] = "交用户检查全部分镜图，附上已有的近似画面对照，确认后执行 image-confirm"
+        pending = ("opening-plan" if need_opening
+                   and stages.get("opening_plan") != "ready" else result["checkpoint"])
     if literary:
         if (not static and pending in ("opening-plan", "opening-review / opening-video", "draft")
+                and stages.get("images") == "ready" and not result["images"]["user_confirmed"]
                 and stages.get("storyboard") == "ready" and stages.get("opening_video") != "ready"
                 and state.get("images_checked_by_user") != items["storyboard"]["sha256"]):
             result["checkpoint"] = "全部分镜图供用户检查，需要的 Gemini 素材包一并交接"
@@ -138,7 +153,7 @@ def run(c,p,args):
             raise ValueError("collect-data DATA_ROOT --input BATCH.json --output NEW_FOLDER")
         from douyin_collection import collect
         return collect(p, src, dst)
-    if c in ("caption-align","caption-register","caption-apply","image-bind","opening-review","video-qc","publish-kit") and not src:
+    if c in ("caption-align","caption-register","caption-apply","image-bind","image-confirm","opening-review","video-qc","publish-kit") and not src:
         raise ValueError(f"{c} requires --input")
     if c in ("install-draft","publish-kit") and not dst:
         raise ValueError(f"{c} requires --output pointing to a new folder")
@@ -171,11 +186,11 @@ def run(c,p,args):
         from art_review import bind
         result=bind(p,read(src)["files"])
     elif c=="image-audit":
-        from art_review import review_update,inventory,queue
-        if src:
-            review_update(p,read(src))
-            queue(p)
-        result=inventory(p,compare=True)
+        from art_review import audit
+        result=audit(p,read(src) if src else None)
+    elif c=="image-confirm":
+        from art_review import confirm
+        result=confirm(p,src)
     elif c=="opening-review":
         from delivery import opening_review
         result=opening_review(p,src)

@@ -160,7 +160,8 @@ def concise_result(command, result):
             summary.update(folder="images", next_step=result["next_step"])
         return summary
     if command == "image-audit":
-        return {k: v for k, v in result.items() if k not in ("shots", "checks", "next_shots")} | {
+        return {k: v for k, v in result.items() if k not in ("shots", "checks", "next_shots", "issues")} | {
+            "issues": result["issues"][:8], "issue_count": len(result["issues"]),
             "next_shots": result["next_shots"][:8], "worklist": "images/worklist.json"}
     if command == "asr":
         return {k: v for k, v in result.items() if k != "chunks"} | {"chunk_count": len(result["chunks"])}
@@ -181,7 +182,7 @@ def main():
  ap.add_argument("--allow-duration-override", action="store_true", help="User confirmed an exceptional full narration outside the duration limits")
  ap.add_argument("--voice-history", type=Path, help="Verified voice samples for the paid preflight or voice-plan")
  ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
- ap.add_argument("--full", action="store_true", help="Print full working data instead of the literary project summary")
+ ap.add_argument("--full", action="store_true", help="Print full working data instead of the summary")
  ap.add_argument("--layout", choices=("horizontal","vertical"),
                  help="Override the configured draft layout (vertical by default)")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS+VOICE_BACKENDS, help="Image provider or voice provider (doubao/mimo)")
@@ -272,7 +273,8 @@ def main():
   chunks=raw.get("chunks",[raw]) if isinstance(raw,dict) else raw
   result={"raw":name+".json","audio_sha256":a["sha256"],"script_sha256":digest(p/"script.md"),"chunks":chunks}
   save(p/"subtitles"/(name+"_evidence.json"),result)
- if not args.full and c in ("storyboard","images","image-audit","image-bind","queue","asr","direction","caption-audit") and is_literary(p):
+ if not args.full and (c in ("storyboard","images","image-audit","image-bind","queue") or
+                       (c in ("asr","direction","caption-audit") and is_literary(p))):
   result=concise_result(c,result)
  print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__":

@@ -1,0 +1,7 @@
+{
+  "model_id": "mimo-v2.5-tts-voiceclone",
+  "chunk_chars": 240,
+  "min_tempo": 0.95,
+  "max_tempo": 1.20,
+  "sample_rate": 24000
+}

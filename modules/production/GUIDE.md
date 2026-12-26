@@ -21,9 +21,9 @@
 ## 1. 入库与声音
 
 1. 先按 [交接规范](../../references/creative-pack-schema-v1.md) 完成 `script` 和 `check-creative`。定稿、标题、章名、置顶评论、封面副字和屏幕文案保持上游原文。结尾 15 秒由上游写入正文。竖版 `screen_copy.top_line1` 作品名带《》，含标点 ≤15 字。
-2. `voice-plan PROJECT [--input 本地语速样本.json]` 检查竖版屏幕文案，横版加 `--layout horizontal`。读音清单取自 `narration_notes.pronunciation_hints`，另核对人名、地名、多音字、古字和数字。字幕落盘后再跑一次，根据 listen 区间抽听。纠音在送配副本中按已确认方式处理。付费补录需在授权内。
+2. 估时前按用户选择执行 `voice-backend PROJECT --backend mimo`（小米复刻）或 `voice-backend PROJECT --backend doubao`（豆包连读）。未指定沿用本期记录，未登记默认豆包。选择并入送配授权，不增设试听检查点。再用 `voice-plan PROJECT [--input 本地语速样本.json]` 检查竖版屏幕文案，横版加 `--layout horizontal`。读音清单取自 `narration_notes.pronunciation_hints`，另核对人名、地名、多音字、古字和数字。字幕落盘后再跑一次，根据 listen 区间抽听。纠音在送配副本中按已确认方式处理。付费补录需在授权内。
 3. 样本文件是数组，每项含 voice_id、speed、hanzi、seconds。只选同音色同语速的实测值，按每分钟汉字数的中位数估计，无匹配值按 365 汉字/分钟。默认 25 分钟。整稿付费前以 22–28 分钟为限，超出时请上游调整，用户确认特例后方可加 `--allow-duration-override`。本期 `voice_history.json` 自动复用，外部样本请在估时和送配时均传 `--voice-history`。已核对的完整送配元数据可在 STORY_PROJECT.json 的 voice_metadata 指向，生成 actual_sample 后确认无补录、截短或加速再加入本地样本。封面档位始终用 `runtime-label` 实测。
-4. 送配范围和费用确认后才能执行 [付费配音](../voice/GUIDE.md)。音色、速度、纯旁白母带与古琴基准混音沿用原配置。试音、验收、续跑和重绘均不触发重复付费。
+4. 核对本期平台、发送范围和费用后执行[配音](../voice/GUIDE.md)。小米每段都会上传参考人声，使用前核对复刻授权。豆包原声 MP3 先解码，小米返回的合并 WAV 可直接混音。核对错读和分段接缝，必要时补录。切换平台只影响后续请求，保留旧版，换用新混音后重新转录和对齐。
 
 ### 固定配乐与局部音效
 

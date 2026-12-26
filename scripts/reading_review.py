@@ -10,6 +10,7 @@ from core import read, digest, defaults
 from direction import CONFIG
 from publishing import read_creative_pack
 from subtitles import clean_cues, validate_short_cues
+from voice_backend import backend as voice_backend, profile_for
 
 
 def captions(p):
@@ -24,11 +25,12 @@ def captions(p):
     return cues
 
 
-def voice_plan(p, history=None, *, vertical=True, review_audio=True):
+def voice_plan(p, history=None, *, vertical=True, review_audio=True, backend=None):
     pack, _, sections = read_creative_pack(p, require_screen_copy=vertical)
     text = "".join(sections)
     count = len(re.findall(r"[\u4e00-\u9fff]", text))
-    profile = read(CONFIG.parent/"voice.json")
+    name = voice_backend(p, backend)
+    profile = profile_for(name)
     voice, speed = profile["voice_id"], profile["voice_settings"]["speed"]
     config = defaults()
     guard = config["duration_guardrails"]
@@ -54,7 +56,8 @@ def voice_plan(p, history=None, *, vertical=True, review_audio=True):
         checks.append({"hint": hint, "occurrences": text.count(term),
                        "listen": [[c["start"], c["end"]] for c in cues if term in c["text"]]})
     duration = read(p/"audio/final.json")["duration"] if review_audio and (p/"audio/final.json").is_file() else None
-    result = {"hanzi": count, "matched_samples": len(samples), "hanzi_per_minute": round(cpm, 2),
+    result = {"voice_backend": name, "voice_id": voice, "model_id": profile["model_id"],
+              "hanzi": count, "matched_samples": len(samples), "hanzi_per_minute": round(cpm, 2),
               "estimated_seconds": round(minutes*60, 2), "estimated_minutes": round(minutes, 4),
               "guardrail_minutes": [lower, upper], "duration_status": status,
               "target_minutes": pack["book"].get("target_minutes", guard["default_minutes"]),
@@ -63,7 +66,8 @@ def voice_plan(p, history=None, *, vertical=True, review_audio=True):
     if duration and metadata and (p/metadata).resolve().is_relative_to(p.resolve()) and (p/metadata).is_file():
         info = read(p/metadata)
         profile = info["profile"]
-        if (info.get("script_sha256") == digest(p/"script.md") and not info.get("repair")
+        if (info.get("voice_backend","doubao") == name and profile["voice_id"] == voice
+                and info.get("script_sha256") == digest(p/"script.md") and not info.get("repair")
                 and abs(info.get("duration",0) - duration) <= .1):
             result["actual_sample"] = dict(voice_id=profile["voice_id"], speed=profile["voice_settings"]["speed"],
                                            hanzi=count, seconds=duration)

@@ -13,7 +13,7 @@
 「阿正读人间」本地多媒体执行工坊。当前采用**“上游文案锁版（Gemini）+ 本地只读执行（ChatGPT/Codex）”**双脑单向流水线：
 
 - **上游负责（Gemini + 用户）：** 确认口播定稿 `script.md` 与 `creative_pack.json`，交接包含四平台文案、封面、合集、章锚点、置顶评论和竖屏的三行 `screen_copy`。[creative_pack 规范](references/creative-pack-schema-v1.md)
-- **本地工坊负责（Codex/Python）：** 入库校验、豆包 3.0 连读配音、古琴混音、Coli 转录校字、章节与字幕对齐、16:9 分镜配图、动态开场、双比例封面、剪映草稿和发布包组装。成品采用用户确认的上游原文。
+- **本地工坊负责**入库校验、豆包 3.0 或小米 MiMo 配音、古琴混音、Coli 转录校字、章节与字幕对齐、16:9 分镜配图、动态开场、双比例封面、剪映草稿和发布包组装。成品采用用户确认的上游原文。
 
 ## 文学人间
 
@@ -37,6 +37,18 @@
 8. **按故事运镜，全程固定古琴。** 定下角色造型和光色，再按事件切镜。默认试片 6 镜，逐张验收。横移和偏移推进保留可编辑的 X、Y 关键帧，纵向中心固定。草稿验收逐镜核对位置和缩放。全程使用立体声《养心安神曲（古琴）》−32 dB，保留必要的环境音效和已确认的正文动态镜头。
 9. **核验随版本走。** 拆字幕只认原音词元，图片验收绑定具体文件，发布包保留双封面摘要。导出成片后可查黑帧、长静止、静音和音画偏移。复盘仅记录用户提供的实测数据。
 
+## 选择本期配音
+
+交稿时可以直接说“这期用小米配音”或“这期用豆包配音”。新书默认豆包悠悠君子 3.0，续作沿用本期记录。小米使用 MiMo VoiceClone 和本机配置的参考人声，分段合成，输出可直接混音的 WAV。两者共用校字、古琴混音和剪映流程。[本机配置和补录说明](modules/voice/GUIDE.md)
+
+```bash
+# 按本期选择执行其中一条，只登记，不发送文稿
+PY scripts/studio.py voice-backend PROJECT --backend mimo
+PY scripts/studio.py voice-backend PROJECT --backend doubao
+# 查询当前选择
+PY scripts/studio.py voice-backend PROJECT
+```
+
 ## 常用命令
 
 使用已配置媒体 Python（`PROJECT` 须位于本仓库之外）：
@@ -46,7 +58,7 @@ PY scripts/studio.py init PROJECT --title 人世间 --minutes 25
 PY scripts/studio.py script PROJECT --input /path/to/script.md
 PY scripts/studio.py check-creative PROJECT --input /path/to/creative_pack.json
 PY scripts/studio.py voice-plan PROJECT
-# 本期已明确授权发送正文和支付配音费用后执行
+# 已授权向本期选定的平台发送正文、必要的参考音频和可能产生的费用后执行
 PY scripts/studio.py voice PROJECT --input /path/to/送配稿.md --paid-authorized
 PY scripts/studio.py mix-voice PROJECT --input 纯旁白.wav --music "养心安神曲（古琴）_立体声.wav" --output PROJECT/audio/完整版配音.wav
 PY scripts/studio.py audio PROJECT --input PROJECT/audio/完整版配音.wav
@@ -82,5 +94,5 @@ PY scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.
 ## 测试与依赖
 
 - 运行全部单元测试：`PY -m unittest discover -s tests -v`
-- 核心仅依赖 Python 标准库；媒体处理需 `ffmpeg`/`ffprobe`、图片需 `Pillow`、草稿需 `pyJianYingDraft==0.3.1` 与 `MediaInfo`、配音需 `websockets`、转录需 `coli`（sensevoice）。
+- 媒体处理需要 `ffmpeg` 和 `ffprobe`，图片需要 `Pillow`，草稿需要 `pyJianYingDraft==0.3.1` 与 `MediaInfo`，转录需要 `coli`（sensevoice）。豆包配音使用 `websockets`，小米接口使用 Python 标准库。
 - 上游可使用 [Gemini 双文件交接模板](references/gemini-writing-prompt-v1.md)。词元证据格式见 [对齐指南](modules/audio-alignment/GUIDE.md)。

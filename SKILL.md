@@ -32,10 +32,11 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
    - `PY scripts/studio.py check-creative PROJECT --input creative_pack.json`
    - 必须在调用付费配音前通过 `check-creative`，一次性校验四平台标题字数、5 个清醒标签（禁止 `#听书助眠` `#睡前听书` 等黑名单标签）、3 个核心合集（`文学人间` / `正史权谋` / `处世古籍`）、≤12 字章节名、置顶评论，以及每一章 `anchor_sentence` 是否按顺序真实存在于 `script.md` 中。
 2. **配音与立体声混音**
+   - “这期用小米配音”选 `mimo`，“这期用豆包配音”选 `doubao`。估时前用 `voice-backend PROJECT --backend mimo` 或 `--backend doubao` 记录本期选择。续作先查 `dashboard` 的 `voice_backend`，未指定且未登记默认豆包。需要核对发送范围和费用时一并说明两种选择，已明确的无需重复询问。不自动切换服务商。
    - 先运行 `voice-plan PROJECT` 检查上屏文案、读音与估时。悠悠君子 1.12 倍速默认 365 汉字/分钟，同音色同速历史中位数优先。默认 25 分钟，整稿付费前必须在 22–28 分钟内。超出时交回上游，仅在用户明确确认特殊期次后使用 `--allow-duration-override` 并保留付费授权。计划与送配用同一份 `--voice-history` 样本。结尾 15 秒口播由上游写进 `script.md`，只读不改。竖版 `screen_copy.top_line1` 作品名必须带《》，整行含标点 ≤15 字。
    - 所有题材全程固定使用《养心安神曲（古琴）》，不按章节或情绪换曲、压低或撤掉底乐。`--score` 只编排有来源记录的环境声和器物声。核对混音报告的 `music_reference_match`，如有差异先查明音源。
    - **取消 0 秒口播报题与默认章标题朗读**：口播从正文第 1 句直接进入核心动作或现实处境，不再在 00:00 念“N分钟听完《书名》”，也不再在章间强制念“第 X 章”并插 0.500 秒静音（`configs/voice.json` 默认 `"speak_chapter_headings": false`）。`studio.py runtime-label` 仅用于封面分钟档与标题核对，彻底避免跨档位补录开头。
-   - 默认使用豆包 3.0 悠悠君子、1.12 倍语速及两条固定讲述指令。确认范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`，入口在付费前重新校验交接包和送配稿。
+   - 见[配音指南](modules/voice/GUIDE.md)。确认本期服务商、发送范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`。豆包 3.0 悠悠君子以 1.12 倍速连读。小米 MiMo VoiceClone 每段随文发送本机获准使用的参考人声，沿用两条讲述指令，自动调速并合成 24 kHz 单声道 WAV。核听多音字、拼接点和漏读，按需局部补录。所有下游阶段用实际混音时间。
    - 混音：`mix-voice` 将居中旁白 `+3 dB` 与立体声《养心安神曲（古琴）》`−32 dB` 渲染为等长 48 kHz 16 位双声道 WAV；登记为 `audio PROJECT --input 完整版配音.wav`。详见 [配音指南](modules/voice/GUIDE.md)。
 3. **本地转录、短句字幕与章节锚点对齐**
    - 文学人间由助手核验最终混音后直接转录，其他合集等用户试听通过。随后执行 `asr` 调用本地 Coli（sensevoice）保存原始 JSON。
@@ -69,7 +70,8 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
 - `init --title 书名 --minutes 25`：创建独立一期项目。
 - `script --input script.md`：检查字数、重复句并登记定稿。
 - `check-creative --input creative_pack.json`：校验上游交接包（标题、5 清醒标签、合集、章名、置顶评论及锚点句存在性）并落盘同步 `book.json`。
-- `voice --input 完整送配稿 --paid-authorized`：豆包 3.0 同会话连读（默认剥离章标题）。
+- `voice-backend PROJECT [--backend mimo|doubao]` 查询或记录本期配音平台。
+- `voice PROJECT --input 完整送配稿 --paid-authorized` 按本期选择合成，默认剥离章标题。
 - `mix-voice --input 纯旁白.wav --music "养心安神曲（古琴）_立体声.wav" --output PROJECT/audio/完整版配音.wav` 渲染双声道完整混音。
 - `audio --input 完整版配音.wav`：完整解码校验并登记最终音频。
 - `chapter-timeline --input reviewed_tokens.json` 依据复核词元生成剪映与发布共用的章节表。

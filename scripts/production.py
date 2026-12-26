@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 
 from core import read, status, digest, is_literary
+from voice_backend import backend as voice_backend, select as select_voice
 
 
 def mismatches(root, files):
@@ -10,7 +11,7 @@ def mismatches(root, files):
 
 
 COMMANDS = (
-    "dashboard","direction","voice-plan","caption-align","caption-register","caption-audit","caption-apply","image-bind","image-audit",
+    "dashboard","direction","voice-backend","voice-plan","caption-align","caption-register","caption-audit","caption-apply","image-bind","image-audit",
     "opening-review","draft-audit","install-draft","video-qc","publish-kit","performance","collect-data",
 )
 
@@ -42,6 +43,7 @@ def dashboard(p):
     stages = {k:("stale" if k in stale else "ready") for k in items}
     stages.setdefault("creative_pack","present" if (p/"creative_pack.json").is_file() else "missing")
     result = {"title":read(p/"book.json").get("title"),"stages":stages,"changed":stale}
+    result["voice_backend"] = voice_backend(p)
     for name,file in (("captions","subtitles/captions.json"), ("chapter_timeline","subtitles/chapter_timeline.json")):
         if (p/file).exists():
             stages.setdefault(name,"present")
@@ -147,9 +149,12 @@ def run(c,p,args):
     elif c=="direction":
         from direction import report
         result=report(p)
+    elif c=="voice-backend":
+        result=select_voice(p, args.backend)
     elif c=="voice-plan":
         from reading_review import voice_plan
-        result=voice_plan(p,src or getattr(args,"voice_history",None),vertical=args.layout!="horizontal")
+        result=voice_plan(p,src or getattr(args,"voice_history",None),vertical=args.layout!="horizontal",
+                          backend=getattr(args,"backend",None))
     elif c=="caption-align":
         from reading_review import align_script
         result=align_script(p,src)

@@ -10,3 +10,7 @@ references/competitor-research-68/raw/*
 !references/competitor-research-68/raw/metadata.template.csv
 references/competitor-research-68/datasets/inventory.local.json
 *.partial
+configs/mimo.local.json
+configs/*.wav
+configs/*.mp3
+*.dpapi

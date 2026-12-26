@@ -2,6 +2,7 @@ import argparse,hashlib,json,os,asyncio,uuid,subprocess,re
 from pathlib import Path
 from core import *
 from production import COMMANDS, run as production_run
+from voice_backend import BACKENDS as VOICE_BACKENDS, backend as voice_backend, profile_for
 
 IMAGE_BACKENDS = ("codex", "devpool")
 VOICE_TAGS = re.compile(r'\[(?:sad|happy|angry|neutral|surprised|fearful|disgusted)\]', re.IGNORECASE)
@@ -68,7 +69,7 @@ def comparable_narration(sections):
 
 
 def generate_voice(project, source, paid_authorized, repair=False, *,
-                   allow_duration_override=False, history=None):
+                   allow_duration_override=False, history=None, backend=None):
     from doubao_protocol import validate_audio
     from doubao_seed3 import narration_sections, synthesize, validate_narration_opening
     from publishing import read_creative_pack
@@ -77,7 +78,8 @@ def generate_voice(project, source, paid_authorized, repair=False, *,
         raise ValueError("Paid synthesis disabled; confirm narration text and parameters before --paid-authorized")
     if source is None or not source.is_file():
         raise ValueError("Provide an existing narration file with --input")
-    _, approval, approved_sections = read_creative_pack(project)
+    name = voice_backend(project, backend)
+    pack, approval, approved_sections = read_creative_pack(project)
     speak_headings = approval["speak_chapter_headings"]
     raw = source.read_bytes()
     text = raw.decode("utf-8-sig")
@@ -89,26 +91,36 @@ def generate_voice(project, source, paid_authorized, repair=False, *,
             raise ValueError("Repair narration must be a contiguous excerpt of the approved script")
     elif not actual or actual != expected:
         raise ValueError("Narration differs from the approved script; use the approved full text or --repair for a local repair")
-    if not repair:
+    if name == "mimo":
+        sections = [clean for s in sections if (clean := VOICE_TAGS.sub("", s).strip())]
+    profile = profile_for(name)
+    if not repair or name == "mimo":
         from reading_review import voice_plan
-        plan = voice_plan(project, history, vertical=False, review_audio=False)
-        if plan["duration_status"] != "ok" and not allow_duration_override:
+        plan = voice_plan(project, history, vertical=False, review_audio=False, backend=name)
+        if not repair and plan["duration_status"] != "ok" and not allow_duration_override:
             low, high = plan["guardrail_minutes"]
             raise ValueError(
                 f"送配正文共 {plan['hanzi']} 个纯汉字，预估 {plan['estimated_minutes']} 分钟，"
                 f"超出 {low}–{high} 分钟范围。建议退回上游调整到 8,000–10,200 字并重新估时。"
                 "特殊期次经用户确认后可加 --allow-duration-override。"
             )
-    profile = read(Path(__file__).resolve().parents[1] / "configs/voice.json")
-    ffprobe, ffmpeg = tool("ffprobe"), tool("ffmpeg")
-    key = voice_api_key()
-    out = project / "audio" / (uuid.uuid4().hex + ".mp3")
+    ffmpeg = tool("ffmpeg")
+    out = project / "audio" / (uuid.uuid4().hex + (".wav" if name == "mimo" else ".mp3"))
     out.parent.mkdir(parents=True, exist_ok=True)
     partial = out.with_suffix(".partial")
     metadata_path = out.with_suffix(".json")
     try:
-        session_id = asyncio.run(synthesize(sections, profile, key, partial))
-        duration = validate_audio(partial, ffprobe, ffmpeg)
+        if name == "mimo":
+            import mimo_voice
+            hints = pack.get("narration_notes", {}).get("pronunciation_hints", [])
+            duration, details = mimo_voice.synthesize(project, sections, profile, hints,
+                                                       plan["hanzi_per_minute"], ffmpeg, partial, repair)
+        else:
+            ffprobe = tool("ffprobe")
+            key = voice_api_key()
+            session_id = asyncio.run(synthesize(sections, profile, key, partial))
+            duration = validate_audio(partial, ffprobe, ffmpeg)
+            details = {"session_id": session_id}
         sent_text = "\n\n".join(sections)
         save(metadata_path, {
             "text_sha256": hashlib.sha256(raw).hexdigest(),
@@ -121,7 +133,8 @@ def generate_voice(project, source, paid_authorized, repair=False, *,
             "speak_chapter_headings": speak_headings,
             "repair": repair,
             "duration": duration,
-            "session_id": session_id,
+            "voice_backend": name,
+            **details,
             "section_count": len(sections),
         })
         partial.replace(out)
@@ -171,7 +184,7 @@ def main():
  ap.add_argument("--full", action="store_true", help="Print full working data instead of the literary project summary")
  ap.add_argument("--layout", choices=("horizontal","vertical"),
                  help="Override the configured draft layout (vertical by default)")
- ap.add_argument("--backend", choices=IMAGE_BACKENDS, help="Record the confirmed backend for image-backend")
+ ap.add_argument("--backend", choices=IMAGE_BACKENDS+VOICE_BACKENDS, help="Image provider or voice provider (doubao/mimo)")
  ap.add_argument("--score",type=Path,help="可选环境音效表，仅接受 effect，底乐全程固定")
  ap.add_argument("--music", type=Path, help="《养心安神曲（古琴）》本地立体声原文件")
  ap.add_argument("--output", type=Path, help="New delivery WAV, JSON report or release/draft folder")
@@ -184,8 +197,13 @@ def main():
   ap.error("--ambience is only valid with opening-video")
  if c in ("opening-plan","opening-video") and not args.input:
   ap.error(c+" requires --input")
- if args.backend is not None and c != "image-backend":
-  ap.error("--backend is only valid with image-backend")
+ if args.backend is not None:
+  if c=="image-backend":
+   if args.backend not in IMAGE_BACKENDS: ap.error("Use codex or devpool for images")
+  elif c in ("voice-backend","voice-plan","voice"):
+   if args.backend not in VOICE_BACKENDS: ap.error("Use doubao or mimo for voice")
+  else:
+   ap.error("--backend requires image-backend, voice-backend, voice-plan or voice")
  if args.allow_duration_override and c != "voice":
   ap.error("--allow-duration-override is only valid with voice")
  if args.voice_history and (c not in ("voice", "voice-plan") or (c == "voice-plan" and args.input)):
@@ -245,7 +263,7 @@ def main():
   result={n:bool(shutil.which(n)) for n in ["ffmpeg","ffprobe","coli"]};result.update({n:bool(importlib.util.find_spec(n)) for n in ["PIL","pyJianYingDraft","websockets"]})
  elif c=="voice":
   result=generate_voice(p,args.input,args.paid_authorized,repair=args.repair,
-                        allow_duration_override=args.allow_duration_override,history=args.voice_history)
+                        allow_duration_override=args.allow_duration_override,history=args.voice_history,backend=args.backend)
  elif c=="asr":
   a=read(p/"audio/final.json");cmd=[tool("coli"),"asr","-j","--model","sensevoice","--language","zh",str(p/a["file"])];proc=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",check=True)
   raw=json.loads(proc.stdout)

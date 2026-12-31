@@ -11,7 +11,8 @@ from core import read
 CST = timezone(timedelta(hours=8))
 KINDS = {"流量": "播放量-新增-每小时趋势数据", "粉丝": "涨粉量-新增-每小时趋势数据",
          "留存": "留存分析", "跳出": "跳出分析"}
-WINDOWS = (1, 3, 6, 12, 24, 48, 72, 168, 336, 720)
+WINDOWS = (1, 3, 6, 12, 24, 48, 72, 96, 168, 336, 720)
+CHANNELS = ("抖音", "抖音精选")
 
 
 def clock(value):
@@ -242,37 +243,68 @@ def read_exports(folder, mapping, record, observed, seen, warnings):
     return sources, originals
 
 
+def add_efficiency(row, prefix):
+    """Use the same period and channel on both sides, never a mean of hourly rates."""
+    for channel in ("", *CHANNELS):
+        key = prefix + channel
+        views, follows = row.get(key + "播放量"), row.get(key + "涨粉量")
+        if views is not None and int(views) > 0 and follows is not None:
+            row[key + "千播涨粉"] = round(int(follows) * 1000 / int(views), 3)
+
+
 def hour_series(exports, published, observed, warnings):
     """Only build a comparable window from an uninterrupted prefix of closed hours."""
     first = published.replace(minute=0, second=0, microsecond=0)
-    timeline, windows = {}, {}
+    timeline, windows, cutoffs = {}, {}, {}
     for kind, field in (("流量", "播放量"), ("粉丝", "涨粉量")):
-        if not exports.get(kind, {}).get("趋势"):
+        source = exports.get(kind, {})
+        curve = source.get("趋势")
+        if not curve:
             continue
-        total, complete = 0, True
+        # Native workbooks repeat the same channel headings for two different measures.
+        columns = {field: field, **{c: c + field for c in CHANNELS if any(c in r for r in curve)}}
+        cutoff = min(observed, clock(source.get("文件时间") or observed))
+        cutoffs.update({"累计" + name: cutoff for name in columns.values()})
+        totals = dict.fromkeys(columns, 0)
         prev = None
-        for n, rec in enumerate(exports[kind]["趋势"]):
+        for n, rec in enumerate(curve):
             hour = clock(rec["日期"])
-            if (prev and hour <= prev) or hour > observed or hour.minute or hour.second:
+            if (prev and hour <= prev) or hour > observed or hour.minute or hour.second or hour.microsecond:
                 raise ValueError(f"{kind} 小时重复、倒序或超出采集时间")
             prev = hour
-            if hour != first + timedelta(hours=n) or rec.get(field) in (None, ""):
-                if complete:
-                    warnings.append(f"{kind} 小时数据不完整，停止该列累计")
-                complete = False
+            if totals and hour != first + timedelta(hours=n):
+                warnings.append(f"{kind} 小时数据不完整，停止该表累计")
+                totals.clear()
             row = timeline.setdefault(hour, {"小时起点": str(hour)})
-            row["新增" + field] = rec.get(field)
-            if complete:
-                total += int(rec[field])
-                row["累计" + field] = total
-        if complete and total != int(exports[kind]["指标"][field]):
-            warnings.append(f"{kind} 小时合计 {total} 与卡片 {exports[kind]['指标'][field]} 有差异，均保留")
+            counts = {}
+            for key, label in columns.items():
+                value = rec.get(key)
+                if value in (None, "", "-", "--", "—"):
+                    if key in totals:
+                        warnings.append(f"{hour} {label} 缺值，停止该列累计")
+                        del totals[key]
+                    continue
+                counts[key] = int(value)
+                row["新增" + label] = value
+                if key in totals:
+                    totals[key] += counts[key]
+                    row["累计" + label] = totals[key]
+            if (field in counts and all(c in counts for c in CHANNELS)
+                    and counts[field] != sum(counts[c] for c in CHANNELS)):
+                warnings.append(f"{hour} {field} 与抖音、抖音精选之和有差异，均保留")
+        if field in totals and totals[field] != int(source["指标"][field]):
+            warnings.append(f"{kind} 小时合计 {totals[field]} 与卡片 {source['指标'][field]} 有差异，均保留")
+    for row in timeline.values():
+        add_efficiency(row, "新增")
+        add_efficiency(row, "累计")
     for h in WINDOWS:
         target = published + timedelta(hours=h)
         end = (target + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
         row = timeline.get(end - timedelta(hours=1), {})
-        values = {k: v for k, v in row.items() if k.startswith("累计")}
-        if values and max(end, target) <= observed:
+        # A later batch timestamp must not promote a partially exported hour.
+        values = {k: row[k] for k, cutoff in cutoffs.items() if k in row and max(end, target) <= cutoff}
+        if values:
+            add_efficiency(values, "累计")
             windows[h] = {"目标小时": h, "截止整点_不含": str(end),
                           "实际分钟": round((end - published).total_seconds()/60, 2), **values}
     return [timeline[t] for t in sorted(timeline)], list(windows.values())

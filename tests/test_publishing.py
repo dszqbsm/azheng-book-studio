@@ -30,7 +30,7 @@ class PublishingTests(unittest.TestCase):
             'book': {
                 'title': '人世间',
                 'author': '梁晓声',
-                'target_minutes': 25,
+                'target_minutes': 22,
                 'collection': '文学人间',
                 'collection_reason': '拆解普通人家庭里的责任分配',
             },
@@ -41,7 +41,7 @@ class PublishingTests(unittest.TestCase):
                 'kuaishou': '读透《人世间》：家里最没出息的老小，为什么往往扛下了最重的生活？',
             },
             'description': '《人世间》：哥哥姐姐奔赴远方，留在家里的周秉昆替全家扛下了最沉的日子。',
-            'tags': ['#读书分享', '#精读名著', '#成年人的清醒', '#人性博弈', '#人世间'],
+            'tags': ['#读书', '#精读名著', '#成年人的清醒', '#人性博弈', '#人世间'],
             'cover': {
                 'display_title': '人世间',
                 'subtitle': '最懂事的孩子，往往最委屈',
@@ -58,7 +58,7 @@ class PublishingTests(unittest.TestCase):
 
     def test_description_and_sober_tags(self):
         config = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
-        tags = ['#读书分享', '#精读名著', '#人性博弈', '#成年人的清醒', '#人世间']
+        tags = ['#读书', '#精读名著', '#人性博弈', '#成年人的清醒', '#人世间']
         validate_description_and_tags('《人世间》：最懂事的孩子往往最委屈。', tags, '《人世间》', config)
 
         # Segment book tag allowed for compound title like 史记·淮阴侯列传
@@ -66,13 +66,17 @@ class PublishingTests(unittest.TestCase):
         validate_description_and_tags('《史记·淮阴侯列传》：前脚请他救命，后脚夺他兵权。', shiji_tags, '史记·淮阴侯列传', config)
 
         # Forbidden sleep tags rejected
-        for bad_tag in ('#听书助眠', '#睡前听书'):
+        for bad_tag in ('#听书助眠', '#睡前听书', '#睡前故事', '#助眠听书', '#催眠听书'):
             with self.assertRaisesRegex(ValueError, 'Forbidden tags'):
                 validate_description_and_tags('《人世间》：一句话。', ['#读书分享', '#精读名著', bad_tag, '#人性博弈', '#人世间'], '人世间', config)
 
         # Missing required tag rejected
         with self.assertRaisesRegex(ValueError, 'Missing required tags'):
-            validate_description_and_tags('《人世间》：一句话。', ['#读书', '#精读名著', '#人性博弈', '#成年人的清醒', '#人世间'], '人世间', config)
+            validate_description_and_tags('《人世间》：一句话。', ['#阅读', '#精读名著', '#人性博弈', '#成年人的清醒', '#人世间'], '人世间', config)
+        with self.assertRaisesRegex(ValueError, 'First tag'):
+            validate_description_and_tags('一句话。', [tags[1],tags[0],*tags[2:]], '人世间', config)
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            validate_description_and_tags('一句话。', [*tags[:2],'#读书分享',*tags[3:]], '人世间', config)
 
         # Wrong count or duplicate rejected
         with self.assertRaisesRegex(ValueError, 'exactly 5 tags'):
@@ -83,6 +87,72 @@ class PublishingTests(unittest.TestCase):
         # Two sentences rejected
         with self.assertRaises(ValueError):
             validate_description_and_tags('先看故事。再读历史。', tags, '人世间', config)
+
+    def test_douyin_title_cannot_add_a_tag_or_a_second_line(self):
+        for text in ('一行 #书名', '一行\u2028二行', '一行\n二行'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                validate_titles(dict(self.sample_pack()['titles'], douyin=text))
+
+    def test_sleep_tag_requires_explicit_one_off_cli_flag(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from studio import main
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            pack = self.sample_pack()
+            (p/'script.md').write_text('。'.join(c['anchor_sentence'] for c in pack['chapters']), encoding='utf8')
+            pack['tags'][2] = '#睡前故事'
+            save(p/'creative_pack.json', pack)
+            argv = ['studio.py', 'check-creative', str(p), '--allow-sleep-tag']
+            with patch.object(sys, 'argv', argv), redirect_stdout(StringIO()):
+                main()
+            with self.assertRaisesRegex(ValueError, 'Forbidden tags'):
+                check_creative(p)
+            pack['tags'][3] = '#听书助眠'
+            save(p/'creative_pack.json', pack)
+            with patch.object(sys, 'argv', argv), self.assertRaisesRegex(ValueError, 'Forbidden tags'):
+                main()
+
+    def test_minutes_range_and_legacy_notice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'creative_pack.json'
+            pack = self.sample_pack()
+            for value in (21, 22, 24, 25, 28, 20, 29, 21.0, True, None):
+                with self.subTest(minutes=value):
+                    pack['book']['target_minutes'] = value
+                    save(path, pack)
+                    if type(value) is int and 21 <= value <= 28:
+                        self.assertEqual('target_minutes_warning' in validate_creative_pack(path), value > 24)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'target_minutes'):
+                            validate_creative_pack(path)
+
+    def test_source_prefixed_subtitle_is_two_warm_gold_lines_with_safe_bottom(self):
+        from cover_layout import subtitle_layer, subtitle_lines
+        from PIL import ImageColor
+        config = read(CONFIG_PATH)['covers']
+        pack = self.sample_pack()
+        pack['book']['title'] = '资治通鉴·苏秦佩六国相印'
+        pack['tags'][-1] = '#资治通鉴'
+        sub = '资治通鉴｜落魄遭冷眼如何佩六国相印？'
+        pack['cover'].update(display_title='苏秦合纵', subtitle=sub)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'creative_pack.json'
+            save(path, pack)
+            self.assertNotIn('cover_notes', validate_creative_pack(path))
+            pack['cover']['subtitle'] = '落魄遭冷眼如何佩六国相印？'
+            save(path, pack)
+            self.assertIn('资治通鉴｜', validate_creative_pack(path)['cover_notes'][0])
+        self.assertEqual(subtitle_lines(sub), ('资治通鉴｜落魄遭冷眼', '如何佩六国相印？'))
+        for ratio, size in [('3:4',(1080,1440)),('4:3',(1440,1080))]:
+            layer = subtitle_layer(sub, config, ratio, 'C:/Windows/Fonts/simkai.ttf')
+            self.assertEqual(layer.size, size)
+            left, _, right, bottom = layer.getbbox()
+            self.assertLessEqual(abs(left + right - size[0]), 1)
+            self.assertEqual(size[1] - bottom, round(size[1]*.09))
+            self.assertIn((*ImageColor.getrgb('#E6C27A'), 255), [color for _, color in layer.getcolors(1024)])
+            rows = layer.getchannel('A').getprojection()[1]
+            self.assertEqual(sum(b and not a for a,b in zip(rows,rows[1:])), 2)
 
     def test_creative_pack_validation_and_anchor_check(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,7 +207,9 @@ class PublishingTests(unittest.TestCase):
             plain = sheet.crop((10, 26, 166, 234))
             masked = sheet.crop((176, 26, 332, 234))
             self.assertEqual(plain.getcolors(), [(156 * 208, (255, 255, 255))])
-            self.assertEqual(ImageChops.difference(plain, masked).getbbox(), (0, 0, 66, 29))
+            diff = ImageChops.difference(plain, masked)
+            self.assertEqual(diff.crop((0,0,156,191)).getbbox(), (0, 0, 66, 29))
+            self.assertEqual(diff.crop((0,191,156,208)).getbbox(), (0, 0, 66, 17))
             self.assertEqual(sheet.getpixel((342, 26)), (0, 0, 255))
             self.assertEqual(review('文学人间').width, sheet.width + 2 * (156 + 10))
             self.assertEqual([digest(file) for file in covers.values()], original_hashes)
@@ -155,7 +227,7 @@ class PublishingTests(unittest.TestCase):
             result = check_creative(project, supplied_pack)
             self.assertTrue(result['script_checked'])
             self.assertEqual(read(project / 'creative_pack.json'), self.sample_pack())
-            self.assertEqual(read(project / 'book.json')['minutes'], 25)
+            self.assertEqual(read(project / 'book.json')['minutes'], 22)
             audio = {'file': 'audio/a.wav', 'sha256': 'abc123', 'duration': 1500.0}
             save(project / 'audio/final.json', audio)
             tokens = project / 'subtitles/tokens.json'
@@ -196,7 +268,7 @@ class PublishingTests(unittest.TestCase):
                     self.assertIn("简介和标签", text)
                     pack = self.sample_pack()
                     label = "抖音发布文案（极简）"
-                    expected = pack["titles"]["douyin"] + "\n" + " ".join(pack["tags"])
+                    expected = " ".join([pack["titles"]["douyin"], *pack["tags"]])
                     self.assertIn(label, text)
                     self.assertIn(pack["description"], text)
                     if name.endswith(".txt"):
@@ -211,9 +283,24 @@ class PublishingTests(unittest.TestCase):
             md = render_package(pkg)
             self.assertIn('## 置顶评论（导流旧作）', md)
             self.assertIn('建议接着听《茶馆》', md)
-            self.assertIn('#读书分享 #精读名著 #成年人的清醒 #人性博弈 #人世间', md)
+            self.assertIn('## 抖音发布文案（极简）\n\n' + expected + '\n\n', md)
             self.assertIn('文学人间', md)
             self.assertIn('01:35 最懂事的老小', md)
+            # Old packs keep their original bytes and timeline binding. Only the output changes.
+            legacy = self.sample_pack()
+            legacy['tags'][0] = '#读书分享'
+            save(project / 'creative_pack.json', legacy)
+            original = digest(project / 'creative_pack.json')
+            build_chapter_timeline(project, tokens)
+            new_kit = kit(project, pkg, project/'publishing/兼容旧标签')
+            self.assertEqual(digest(project / 'creative_pack.json'), original)
+            with ZipFile(new_kit['archive']) as archive:
+                for member in ('复制文案.txt', '发布文案.html'):
+                    text = archive.read(member).decode('utf-8-sig')
+                    self.assertIn(expected, text)
+                    self.assertNotIn('#读书分享', text)
+            save(project / 'creative_pack.json', self.sample_pack())
+            build_chapter_timeline(project, tokens)
             save(pkg, {**package, 'description': '这是替换简介。'})
             with self.assertRaisesRegex(ValueError, 'description differs'):
                 render_package(pkg)
@@ -248,6 +335,10 @@ class PublishingTests(unittest.TestCase):
             pack["opening_video"] = opening
             save(path, pack)
             self.assertEqual(validate_creative_pack(path)["opening_video"], opening)
+            implicit = {k:v for k,v in opening.items() if k != "mode"}
+            save(path, dict(pack, opening_video=implicit))
+            self.assertEqual(validate_creative_pack(path)["opening_video"], opening)
+            self.assertNotIn("mode", read(path)["opening_video"])
             first, middle, last = [c["anchor_sentence"] for c in pack["chapters"]]
             from publishing import normalize_anchor_text
             padding = "雪" * (180 - len(normalize_anchor_text(first + anchor)))
@@ -339,13 +430,13 @@ class PublishingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "project"
             run("init", p)
-            self.assertEqual(read(p/"book.json")["minutes"], 25)
+            self.assertEqual(read(p/"book.json")["minutes"], 22)
             pack = self.sample_pack()
             save(p/"creative_pack.json", pack)
             body = "。".join(ch["anchor_sentence"] for ch in pack["chapters"])
             script = p/"script.md"
             from writing import hanzi
-            script.write_text(body + "甲" * (9125 - hanzi(body)), encoding="utf8")
+            script.write_text(body + "甲" * (7800 - hanzi(body)), encoding="utf8")
             profile = read(CONFIG_PATH.parent/"voice.json")
             history = p/"samples.json"
             save(history, [dict(voice_id=profile["voice_id"], speed=profile["voice_settings"]["speed"],
@@ -358,13 +449,21 @@ class PublishingTests(unittest.TestCase):
             with patch("studio.tool"), patch("studio.voice_api_key") as key, \
                     patch("doubao_seed3.synthesize", side_effect=synthesize) as send, \
                     patch("doubao_protocol.validate_audio", return_value=1500):
-                with self.assertRaisesRegex(ValueError, "9125.*29.*--allow-duration-override"):
+                with self.assertRaisesRegex(ValueError, "7800.*25.*6,500–7,400.*--allow-duration-override"):
                     run(*args, *opts)
                 key.assert_not_called()
                 send.assert_not_called()
                 self.assertTrue(Path(run(*args, *opts, "--allow-duration-override")).is_file())
                 self.assertTrue(Path(run(*args)).is_file())
                 self.assertEqual(send.call_count, 2)
+                for size in (6700, 6863, 7200):
+                    script.write_text(body + "甲" * (size - hanzi(body)), encoding="utf8")
+                    default = run("voice-plan", p)
+                    self.assertEqual((default["hanzi_per_minute"], default["speed"]), (315, 1.0))
+                    self.assertEqual(default["duration_status"], "ok")
+                    self.assertTrue(Path(run(*args)).is_file())
+                    self.assertEqual(send.call_args.args[1]["voice_settings"]["speed"], 1.0)
+                self.assertEqual(send.call_count, 5)
 
     def test_schema_types_and_pinned_comment_are_enforced(self):
         with tempfile.TemporaryDirectory() as tmp:

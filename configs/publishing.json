@@ -4,7 +4,7 @@
   "tag_rules": {
     "exact_count": 5,
     "required_tags": [
-      "#读书分享",
+      "#读书",
       "#精读名著"
     ],
     "forbidden_tags": [
@@ -51,8 +51,10 @@
     "style_guide": "references/cover-style-v4.md",
     "typography": {
       "minutes": "朱红笔刷底，暖白字，使用 runtime-label 的 cover_short_line",
-      "title": "有表现力的毛笔书法，书名最醒目，横排或竖排",
-      "subtitle": "清晰的中粗宋体或楷体，按语义换行，保留原文和标点"
+      "title": "毛笔书法，选篇可用四字典故或主角名，如苏秦合纵",
+      "subtitle": "暖金色中粗宋体或楷体，双行，保留出处前缀、全角竖线及标点。第二行字底距下缘 8%–10%",
+      "subtitle_color": "#E6C27A",
+      "subtitle_bottom_margin_pct": 9
     },
     "composition": "横竖版分别构图。按本书情绪决定主色、光影、景别、人物尺度、字位和字号，避免无意义的大块留白。",
     "review": {

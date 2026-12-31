@@ -1,9 +1,9 @@
 ---
 name: azheng-book-studio
-description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿与只读文案包，执行配音、转录、分镜配图、动态开场、封面和发布包，复用 16:9 分镜生成默认 9:16 剪映草稿，支持独立采集抖音后台数据、归档和打包。
+description: 阿正读人间多媒体执行工坊（v2.4），接收外部定稿与只读文案包，执行配音、转录、分镜配图、动态开场、封面和发布包，默认生成原生 16:9 剪映草稿，可回退竖屏，支持独立采集抖音后台数据、归档和打包。
 ---
 
-# 阿正讲书工坊（v2.3 文案只读执行模式）
+# 阿正讲书工坊（v2.4 文案只读执行模式）
 
 执行时使用 [制作手册](modules/production/GUIDE.md) 的命令和数据格式。接续旧项目先读本期记录并运行 `dashboard PROJECT`，检查变动、待审项、已确认的选择和本次范围，再从未完成处恢复。旧期交付版留档。
 
@@ -27,16 +27,16 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
 所有命令使用本技能 `scripts/studio.py` 的绝对路径；工作目录 `PROJECT` 必须在源码目录外；使用已配置媒体 Python。
 
 1. **初始化与文稿入库（零费用前置校验）**
-   - `PY scripts/studio.py init PROJECT --title 书名 --minutes 25`
+   - `PY scripts/studio.py init PROJECT --title 书名 --minutes 22`
    - `PY scripts/studio.py script PROJECT --input script.md`
    - `PY scripts/studio.py check-creative PROJECT --input creative_pack.json`
    - 必须在调用付费配音前通过 `check-creative`，一次性校验四平台标题字数、5 个清醒标签（禁止 `#听书助眠` `#睡前听书` 等黑名单标签）、3 个核心合集（`文学人间` / `正史权谋` / `处世古籍`）、≤12 字章节名、置顶评论，以及每一章 `anchor_sentence` 是否按顺序真实存在于 `script.md` 中。
 2. **配音与立体声混音**
    - “这期用小米配音”选 `mimo`，“这期用豆包配音”选 `doubao`。估时前用 `voice-backend PROJECT --backend mimo` 或 `--backend doubao` 记录本期选择。续作先查 `dashboard` 的 `voice_backend`，未指定且未登记默认豆包。需要核对发送范围和费用时一并说明两种选择，已明确的无需重复询问。不自动切换服务商。
-   - 先运行 `voice-plan PROJECT` 检查上屏文案、读音与估时。悠悠君子 1.12 倍速默认 365 汉字/分钟，同音色同速历史中位数优先。默认 25 分钟，整稿付费前必须在 22–28 分钟内。超出时交回上游，仅在用户明确确认特殊期次后使用 `--allow-duration-override` 并保留付费授权。计划与送配用同一份 `--voice-history` 样本。结尾 15 秒口播由上游写进 `script.md`，只读不改。竖版 `screen_copy.top_line1` 作品名必须带《》，整行含标点 ≤15 字。
+   - 先运行 `voice-plan PROJECT` 核对读音与估时。豆包悠悠君子常速 1.0，优先同音色同速历史中位数，缺样本按 315 汉字/分钟。新建目标 21–24 分钟，默认 22，旧交接包 25–28 分钟仅兼容并提示。推荐 6,500–7,400 个纯汉字。付费前预估须在 20–25 分钟内，特例经确认才加 `--allow-duration-override`，仍需费用授权。计划与送配共享 `--voice-history`。结尾 15 秒口播由上游写进正文。
    - 所有题材全程固定使用《养心安神曲（古琴）》，不按章节或情绪换曲、压低或撤掉底乐。`--score` 只编排有来源记录的环境声和器物声。核对混音报告的 `music_reference_match`，如有差异先查明音源。
    - **取消 0 秒口播报题与默认章标题朗读**：口播从正文第 1 句直接进入核心动作或现实处境，不再在 00:00 念“N分钟听完《书名》”，也不再在章间强制念“第 X 章”并插 0.500 秒静音（`configs/voice.json` 默认 `"speak_chapter_headings": false`）。`studio.py runtime-label` 仅用于封面分钟档与标题核对，彻底避免跨档位补录开头。
-   - 见[配音指南](modules/voice/GUIDE.md)。确认本期服务商、发送范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`。豆包 3.0 悠悠君子以 1.12 倍速连读。小米 MiMo VoiceClone 每段随文发送本机获准使用的参考人声，沿用两条讲述指令，自动调速并合成 24 kHz 单声道 WAV。核听多音字、拼接点和漏读，按需局部补录。所有下游阶段用实际混音时间。
+   - 见[配音指南](modules/voice/GUIDE.md)。确认本期服务商、发送范围和费用后使用 `voice PROJECT --input 完整送配稿 --paid-authorized`。豆包 3.0 悠悠君子以 1.0 倍速连读。小米 MiMo VoiceClone 每段随文发送本机获准使用的参考人声，沿用两条讲述指令，自动调速并合成 24 kHz 单声道 WAV。核听多音字、拼接点和漏读，按需局部补录。所有下游阶段用实际混音时间。
    - 混音：`mix-voice` 将居中旁白 `+3 dB` 与立体声《养心安神曲（古琴）》`−32 dB` 渲染为等长 48 kHz 16 位双声道 WAV；登记为 `audio PROJECT --input 完整版配音.wav`。详见 [配音指南](modules/voice/GUIDE.md)。
 3. **本地转录、短句字幕与章节锚点对齐**
    - 文学人间由助手核验最终混音后直接转录，其他合集等用户试听通过。随后执行 `asr` 调用本地 Coli（sensevoice）保存原始 JSON。
@@ -49,26 +49,26 @@ description: 阿正读人间多媒体执行工坊（v2.3），接收外部定稿
    - 执行 `queue PROJECT`，按人物参考依赖连续完成全部缺图。逐张保存，用 `image-bind` 批量登记，直接使用刷新的工作清单。没有默认试片停点，不逐张验图、逐批出缩略图或主动重画。用户限定范围时按指定数量执行。
    - 全片齐备后执行一次 `image-audit PROJECT`。保留跨段近似图片视觉对比，只并排复看候选对。交付原图目录、镜数和有候选时的对照页，由用户统一验图。只按反馈镜号换版。用户确认本版或说继续后，助手用 `image-confirm PROJECT --input 本版对照报告.json` 登记。未经确认不得代填检查通过。详见[制作手册](modules/production/GUIDE.md)。
 5. **动态开场与双比例封面**
-   - 先读 `creative_pack.json` 中上游 Gemini 的 `opening_video`。静帧模式跳过开场制作。动态模式按 `scene_intent` 编排，执行 `opening-plan PROJECT --input PROJECT/opening/brief.json` 自动定位 `end_anchor` 末字所在短字幕，禁止改切点。建议 12–20 秒，硬上限 24 秒。旧包保留手写字幕序号。[开场指南](modules/opening-video/GUIDE.md)
+   - `opening_video.mode` 默认 `dynamic`，显式 `static` 跳过动态制作。按 `scene_intent` 编排，用 `opening-plan PROJECT --input PROJECT/opening/brief.json` 定位结束句末字所在字幕。建议锚点在正文第 120–155 个汉字，归一化后上限 180。三组 16:9 动态推荐 24–28 秒，22–30 秒均可验收。兼容无开场字段旧包的手写字幕序号和较短开场。[开场指南](modules/opening-video/GUIDE.md)
    - Gemini 每次按 10 秒素材规划，最多 3 组，同一人物的连续表演尽量放在一次生成中。交付给用户分组生成，回传后 Agent 用 `opening-review` 核对来源、可用区间和切点，复看前三秒和跨组表演，验片剪辑并核对原混音和静帧衔接。文学人间省去预览文件。以 `opening-video PROJECT --input 纯画面.mp4 [--ambience 独立环境声.wav]` 登记成片。待回传时可先完成封面。
-   - **双比例封面**。按[封面指南](modules/cover-design/GUIDE.md)和[美术规范](references/cover-style-v4.md)，由 Codex 承担美术指导和出图。原样使用 `creative_pack.json` 的 `cover` 书名与副字，落实 `scene_intent`，按 `studio.py runtime-label PROJECT` 取分钟档。统一朱红笔刷时长标签、毛笔书名、中粗宋体或楷体副字。3:4 与 4:3 独立设计，景别、色彩、光影与文字位置依故事决定。竖版左上 42% × 14% 避让角标，场景可铺满。文学人间以《雷雨》v02 为品质参照。原尺寸和 156 px 缩略图复核后入包。
+   - **双比例封面**。按[封面指南](modules/cover-design/GUIDE.md)和[美术规范](references/cover-style-v4.md)，由 Codex 承担美术指导和出图。原样使用 `creative_pack.json` 的 `cover` 书名与副字，落实 `scene_intent`，按 `studio.py runtime-label PROJECT` 取分钟档。统一朱红笔刷时长标签、毛笔书名、暖金色中粗宋体或楷体双行副字，第二行下缘距底 8%–10%。3:4 与 4:3 独立设计，景别、色彩、光影与文字位置依故事决定。竖版左上 42% × 14% 避让角标，场景可铺满。文学人间以《雷雨》v02 为品质参照。原尺寸和 156 px 缩略图复核后入包。
 6. **剪映草稿与发布包总装**
-   - `draft PROJECT` 默认生成 1080×1920、30 fps 的 9:16 草稿，开场使用已验收的 16:9 动态画面，切点后按原时间轴恢复静帧。按动作选推拉、横移、偏向主体或静止，尾镜收住淡暗。高潮或结尾可选用已确认的等长纯画面插入镜头。上游指定静帧时自动跳过动态开场，用户另行要求纯静帧时加 `--static-opening`。竖屏使用对称框架（默认暖棕，可随作品选色）、紧贴章节条上沿与视频下沿的两条 4 px 暖金线、下置大字幕，以及按 `book.collection` 从 `assets/badges/` 读取的透明栏目徽章。交接包的 `screen_copy` 三项必填。两行标题各至多 15 字，栏目语至多 14 字，皆须单行非空、首尾无空白。缺失或不合规的内容由上游确认。`draft PROJECT --layout horizontal` 生成 1920×1080、30 fps 原生横屏草稿。[剪辑指南](modules/video-editing/GUIDE.md)
+   - `draft PROJECT` 默认生成 1920×1080、30 fps 原生 16:9 草稿。开场后按原时间轴接回静帧。保留推拉、横移、偏向主体或静止等选择。临时跳过动态开场加 `--static-opening`。横屏不渲染顶部大字，`screen_copy` 可省略，提供时照常校验。回退 9:16 时给 `draft` 和 `voice-plan` 加 `--layout vertical`。竖屏的两行标题和栏目语均必填，各限 15、15、14 字，须单行且首尾无空白。[剪辑指南](modules/video-editing/GUIDE.md)
    - 竖屏章节条按各章实际宽度排一至两行。需要第三行时优先省去「结语：」等前缀。仍然放不下时，Agent 在本期 `book.json` 的 `vertical_chapter_labels` 中补充短名并重新导出，核验最窄章和末章。保留原章名、时间轴和发布文案。
    - 保留横移和偏移推进的原生运镜。静态位置归零，起点和终点同步写 X、Y，固定画面纵向中心。发现抖动时检查相邻帧和坐标，修复后保留原方向、幅度和时长。
    - 用 `install-draft PROJECT --output 草稿库下的新目录` 一次完成源稿核验、安装与复核，核对返回的 `pan_focus_checked` 与运镜方案。仅单独验稿或排错时另跑 `draft-audit`。不覆盖旧版，文件校验与剪映内预览分开说明。
    - 准备发布包 `PROJECT/publishing/package_v01.json`，用 `"creative_pack": "creative_pack.json"` 继承只读文案。文学人间直接核对两张封面，其他合集用 `publishing.py --cover-review` 核对后再组装。
      `PY /技能绝对路径/scripts/studio.py publish-kit PROJECT --input PROJECT/publishing/package_v01.json --output PROJECT/publishing/发布包_v01`
-   - 发布包保留四平台文案、章节、合集、置顶评论与两张封面。抖音只复制首块「抖音发布文案（极简）」，第一行原始标题，第二行 5 个标签，不拼简介。不自动上传或发布。见[发布指南](modules/publishing/GUIDE.md)。
+   - 抖音首块只复制一行，依次为 `titles.douyin` 和 5 个标签，半角空格分隔。首枚 `#读书`，必含 `#精读名著`。仅发布输出将旧首签 `#读书分享` 转为 `#读书`，保留源包。简介、章节、置顶评论和合集单列。不自动上传或发布。见[发布指南](modules/publishing/GUIDE.md)。
 
 7. **成片与复盘**
    - 有实际整片导出文件时运行 `video-qc PROJECT --input 成片.mp4`，复看提示区间和章节切点。仅有草稿时注明未做成片核验。
-   - 文学人间交付含离线 HTML、TXT、两张封面的 ZIP，其他合集另含 Markdown。用户提供真实数据时用 `performance` 按平台和统计周期复盘，选一个变量供下一期验证。
+   - 文学人间交付含离线 HTML、TXT、两张封面的 ZIP，其他合集另含 Markdown。用户提供真实数据时用 `performance` 按平台和统计周期复盘，包括 72h、96h。采集包可分别查看抖音与抖音精选的播放、涨粉和千播涨粉。选一个变量供下一期验证。
 
 ## 核心命令速查
 
 `PY scripts/studio.py COMMAND PROJECT [OPTIONS]`
-- `init --title 书名 --minutes 25`：创建独立一期项目。
+- `init --title 书名 --minutes 22`：创建独立一期项目。
 - `script --input script.md`：检查字数、重复句并登记定稿。
 - `check-creative --input creative_pack.json`：校验上游交接包（标题、5 清醒标签、合集、章名、置顶评论及锚点句存在性）并落盘同步 `book.json`。
 - `voice-backend PROJECT [--backend mimo|doubao]` 查询或记录本期配音平台。

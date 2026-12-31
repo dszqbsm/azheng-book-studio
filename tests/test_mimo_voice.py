@@ -66,8 +66,9 @@ class MiMoTests(unittest.TestCase):
         self.assertEqual(first["model_id"], mimo.MODEL)
         old = cli("voice-plan", p, "--backend", "doubao")
         save(p/"voice_history.json", [
-            dict(voice_id=old["voice_id"], speed=1.12, hanzi=310, seconds=60),
-            dict(voice_id=first["voice_id"], speed=1.12, hanzi=357, seconds=60)])
+            dict(voice_id=old["voice_id"], speed=1.0, hanzi=310, seconds=60),
+            dict(voice_id=old["voice_id"], speed=1.12, hanzi=365, seconds=60),
+            dict(voice_id=first["voice_id"], speed=1.0, hanzi=357, seconds=60)])
         self.assertEqual(cli("voice-plan", p)["hanzi_per_minute"], 357)
         self.ref.write_bytes(wav(2))
         self.assertEqual(cli("voice-plan", p)["matched_samples"], 0)

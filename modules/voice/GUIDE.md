@@ -13,14 +13,14 @@ PY scripts/studio.py voice-backend PROJECT --backend doubao
 
 ## 豆包 3.0
 
-新一期沿用《平凡的世界》确认的音色与语速设置，在同一个豆包 3.0 WebSocket 会话里连读。合成参数由 [configs/voice.json](../../configs/voice.json) 提供。凭据优先读取 `AZHENG_DOUBAO_API_KEY`，在历史人物视频工作区也可复用 Story Studio 已保存的本地凭据。
+新一期沿用四篇《资治通鉴》实测的悠悠君子 3.0 常速设置，在同一个豆包 3.0 WebSocket 会话里连读。合成参数由 [configs/voice.json](../../configs/voice.json) 提供。凭据优先读取 `AZHENG_DOUBAO_API_KEY`，在历史人物视频工作区也可复用 Story Studio 已保存的本地凭据。
 
 | 参数 | 默认值 |
 |---|---|
 | 模型 | 豆包语音合成大模型 3.0（`doubao-seed-tts-3.0`） |
 | 音色 | 悠悠君子 3.0（`multi_male_youyoujunzi_v3_uranus_bigtts`） |
 | 语言 | 中文（`zh`） |
-| 语速、音量、音高偏移 | 1.12 倍、1.0 倍、0 |
+| 语速、音量、音高偏移 | 1.0 倍常速、1.0 倍、0 |
 | 是否朗读章标题（`speak_chapter_headings`） | **`false`（默认跳过 `##` 章标题与“结语”行）** |
 | 豆包原声 | 24 kHz、单声道、64 kbps MP3 |
 | 后期旁白母带 | 24 kHz、单声道、16 位 PCM WAV |
@@ -41,18 +41,20 @@ PY scripts/studio.py voice-backend PROJECT --backend doubao
 
 ### 制作和恢复
 
-1. 用 `voice-plan PROJECT` 核对 `voice_backend`、`voice_id` 和估时。小米按样本摘要区分音色，历史字速与豆包分开。1.12 是原版节奏基准。小米按目标字速与每段实测时长，用 FFmpeg 保持音高调速，范围 0.95–1.20，少于 30 个汉字保持原速。压缩过长静音并校准人声电平。新稿无需先跑豆包，具体时长以合成结果为准。
+1. 用 `voice-plan PROJECT` 核对 `voice_backend`、`voice_id` 和估时。小米按样本摘要区分音色，历史字速与豆包分开。小米按目标字速与每段实测时长，用 FFmpeg 保持音高调速，范围 0.95–1.20，少于 30 个汉字保持原速。压缩过长静音并校准人声电平。新稿无需先跑豆包，具体时长以合成结果为准。
 2. 授权后按下文的共用命令合成。小米输出 `audio/<批次>.wav`（24 kHz 单声道 16 位）和同名 JSON。JSON 记录原声路径、送配文字、各段起始采样帧、长度和实际调速倍率。以合成 WAV 直接进入 `mix-voice`。
 3. 整稿分段原声保存在 `audio/mimo/takes/`，根据请求内容和样本区分。中断后先核对最后一次请求的状态与费用，重新执行相同命令会校验并复用已完成的分段。失败请求不会自动重试。校验异常先检查对应分段。指定 `--repair` 会创建独立补录批次，保留原声。
 4. 核听人名、多音字、漏字和拼接点。新混音登记后重跑 ASR、字幕、章节锚点与开场切点，不能套用旧时间轴。
 
 ## 共用送配时长
 
-悠悠君子 3.0、1.12 倍速基准 **365 汉字/分钟**。默认 25 分钟，约 9,125 个纯汉字。只统计实际送配的汉字，标点不计，结尾 15 秒口播由上游原生写入 `script.md`，执行端不增删。按基准速度，22–28 分钟对应 8,030–10,220 字。
+悠悠君子 3.0 常速实测每分钟 312–321 字。工坊按 [configs/defaults.json](../../configs/defaults.json) 的 **315 汉字/分钟** 估时。新项目目标为 21–24 分钟，默认 22 分钟，约 6,930 个纯汉字。交接包省略 `book.target_minutes` 时沿用初始化设置。旧交接包可保留 25–28 分钟，`voice-plan` 会给出 `target_minutes_warning`。只统计实际送配的汉字，标点不计。结尾 15 秒口播由上游写入 `script.md`，执行端不增删。
 
-- `voice-plan PROJECT` 输出 `hanzi`、`estimated_minutes`、`guardrail_minutes`、`duration_status`。按未舍入估时判定，恰好 22 或 28 分钟均为 `ok`。横版可加 `--layout horizontal`。字幕登记后复跑，按区间核听人名与多音字。
-- 默认读取本期 `voice_history.json`，外部样本可用 `--voice-history 文件.json` 同时传给预估与整稿送配。原 `voice-plan --input 样本.json` 继续支持。样本数组每项含 `voice_id`、`speed`、`hanzi`、`seconds`，仅取同声同速完整样本的字速中位数。无匹配时用 365。
-- `voice` 在付费前复算。`too_short` 或 `too_long` 时退回上游调整到约 8,000–10,200 字并复检。只有用户确认保留特殊时长才加 `--allow-duration-override`。该选项不代替 `--paid-authorized` 或定稿核对。`--repair` 跳过整稿时长检查，仍须是定稿连续片段。
+- `voice-plan PROJECT` 默认按原生横屏检查，竖屏回退加 `--layout vertical`。先核对 `speed`、`hanzi`、`recommended_hanzi` 与 `hanzi_status`。推荐 **6,500–7,400 字**，超出推荐带只作提示。
+- 查看 `estimated_minutes`、`guardrail_minutes` 与 `duration_status`。付费前按未舍入估时判定，**20–25 分钟**含两端均为 `ok`。按每分钟 315 字计算，6,300–7,875 字均在护栏内，6,700–7,200 字约需 21.3–22.9 分钟。
+- 默认读取本期 `voice_history.json`，外部样本可用 `--voice-history 文件.json` 同时传给预估与整稿送配。原 `voice-plan --input 样本.json` 继续支持。样本数组每项含 `voice_id`、`speed`、`hanzi`、`seconds`，仅取同声同速完整样本的字速中位数。旧加速样本不会参与常速估算。无匹配时用 315。
+- `voice` 在付费前复算。`too_short` 或 `too_long` 时按本期字速核对正文长度并交回上游。只有用户确认保留特殊时长才加 `--allow-duration-override`，仍须有 `--paid-authorized` 并核对定稿。`--repair` 跳过整稿时长检查，仍须是定稿连续片段。
+- 登记混音后复跑 `voice-plan` 查看实测时长 `actual_minutes` 与 `actual_duration_status`。字幕登记后按区间核听人名与多音字。
 
 ## 送配稿与合成规则
 

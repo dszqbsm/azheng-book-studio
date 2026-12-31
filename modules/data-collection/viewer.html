@@ -9,6 +9,7 @@ main{max-width:1260px;padding:24px;margin:auto}h1,h2,p{margin:0 0 8px}h1{font:70
 article,section{background:white;padding:18px;border:1px solid #dee5df;border-radius:12px;min-width:0;margin:8px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.scroll{overflow:auto}button,select{font:inherit;background:#fff;color:#135d55;border:1px solid #d1dfd8;padding:5px 10px;border-radius:6px;cursor:pointer}
 table{border-collapse:collapse;white-space:nowrap;text-align:right;width:100%}td,th{padding:6px 10px;border-bottom:1px solid #e2e7e3}td:first-child,th:first-child{text-align:left}
+.period th[scope=colgroup]{text-align:center;background:#edf4f0}.period tbody td:first-child,.period th[rowspan]:first-child{position:sticky;left:0;background:white}.period tr:last-child th{font-weight:normal;text-align:right}.period tr>*:nth-last-child(3n):not([rowspan]){border-left:1px solid #e2e7e3}
 .active,output{background:#e5f4ed}output{display:block;padding:12px;border-radius:8px;min-height:104px;white-space:pre-line}small{color:#516662}
 svg,input{width:100%;display:block;cursor:pointer;margin:12px 0}input{accent-color:#05675e}svg text{font-size:14px;fill:#435958}.legend{font-size:14px;color:#006a5b}.alt{color:#a1471b}
 @media(max-width:850px){main{padding:12px}.grid{grid-template-columns:1fr;gap:0}}
@@ -26,15 +27,19 @@ svg,input{width:100%;display:block;cursor:pointer;margin:12px 0}input{accent-col
 <svg id="ret" viewBox="0 0 560 238" aria-label="观看留存折线图"></svg>
 <input type="range" id="progress" min="0" aria-label="选择留存点"><output id="caption"></output>
 <small>从首个非零时间点绘制。点选曲线或拖动滑杆查看本地对应字幕。采样点附近的内容只用于定位。</small></article>
-<article><h2>每小时趋势　<select id="measure" aria-label="选择播放或涨粉"><option>播放量</option><option>涨粉量</option></select></h2>
-<p class="legend">● 累计　<span class="alt">┄ 新增</span></p>
+<article><h2>每小时趋势　<select id="channel" aria-label="选择渠道"><option value="">合计</option><option>抖音</option><option>抖音精选</option></select>
+<select id="measure" aria-label="选择指标"><option>播放量</option><option>涨粉量</option><option>千播涨粉</option></select></h2>
+<p class="legend">● 累计　<span class="alt">┄ 本小时</span></p>
 <svg id="growth" viewBox="0 0 560 238" aria-label="逐小时趋势图"></svg>
 <input type="range" id="hour" min="0" aria-label="选择小时"><output id="counts"></output>
 <small>使用北京自然小时。首尾小时可能不足一小时，缺段后累计留空。不同作品须按相同发布时长对照。</small></article>
 </div>
-<section><h2>同周期对照　<select id="window" aria-label="发布小时数"></select></h2><div class="scroll"><table>
-<thead><tr><th>作品</th><th>截止整点（不含）</th><th>实际经过分钟</th><th>累计播放</th><th>累计涨粉</th></tr></thead>
-<tbody id="compare"></tbody></table></div></section>
+<section><h2>同周期对照　<select id="window" aria-label="发布小时数"></select></h2><div class="scroll"><table class="period">
+<thead><tr><th rowspan="2">作品</th><th rowspan="2">截止整点（不含）</th><th rowspan="2">实际分钟</th>
+<th scope="colgroup" colspan="3">合计</th><th scope="colgroup" colspan="3">抖音</th><th scope="colgroup" colspan="3">抖音精选</th></tr>
+<tr><th>累计播放</th><th>累计涨粉</th><th>千播涨粉</th><th>累计播放</th><th>累计涨粉</th><th>千播涨粉</th><th>累计播放</th><th>累计涨粉</th><th>千播涨粉</th></tr></thead>
+<tbody id="compare"></tbody></table></div>
+<small>合计已含子渠道。千播涨粉按同渠道、同周期的涨粉量 ÷ 播放量 × 1,000 计算。播放量为零或记录缺失时显示短横线。</small></section>
 <p id="notes"></p>
 </main>
 <script id="batch" type="application/json">__BATCH__</script>
@@ -48,7 +53,9 @@ function compare() {
   for(const w of works) {
     const entry=w.同周期数据对照.find(a=>a.目标小时===Number($('window').value))||{};
     const tr=$('compare').insertRow();
-    for(const v of [w.后台.作品,entry.截止整点_不含,entry.实际分钟,entry.累计播放量,entry.累计涨粉量])cell(tr,v);
+    for(const v of [w.后台.作品,entry.截止整点_不含,entry.实际分钟])cell(tr,v);
+    for(const channel of ['', '抖音', '抖音精选'])
+      for(const metric of ['播放量','涨粉量','千播涨粉'])cell(tr,entry['累计'+channel+metric]);
   }
 }
 function plot(id,slider,out,data,label,describe) {
@@ -96,7 +103,7 @@ function plot(id,slider,out,data,label,describe) {
 }
 function numeric(v) {return v==null||v===''?NaN:parseFloat(v);}
 function select(i) {
-  const w=works[i],limit=Number($('range').value),key=$('measure').value;
+  const w=works[i],limit=Number($('range').value),key=$('channel').value+$('measure').value;
   [...$('rows').rows].forEach((tr,j)=>tr.classList.toggle('active',i===j));
   $('details').textContent=w.后台.作品+'　·　发布于 '+w.后台.发布时间+'　·　采集时已发布 '+w.发布后小时+' 小时';
   $('notes').textContent=w.待核.join(' · ');
@@ -106,8 +113,8 @@ function select(i) {
     d=>d.时间+'　留存 '+show(d.留存)+'　同类 '+show(d.同类作品)+'\n'+show(d.画面)+'　'+show(d.字幕));
   const hrs=w.逐小时播放与涨粉;
   plot('growth','hour','counts',hrs.map((d,j)=>[j+1,numeric(d['累计'+key]),numeric(d['新增'+key]),d]),
-    x=>x+'h',d=>d.小时起点+' 起\n累计 '+show(d['累计'+key])+'　新增 '+show(d['新增'+key]));
-  $('range').onchange=$('measure').onchange=()=>select(i);
+    x=>x+'h',d=>d.小时起点+' 起\n累计 '+show(d['累计'+key])+'　本小时 '+show(d['新增'+key]));
+  $('range').onchange=$('channel').onchange=$('measure').onchange=()=>select(i);
 }
 $('stamp').textContent='采集于 '+batch.采集时间+'（北京时间）　·　共 '+works.length+' 篇';
 works.forEach((w,i)=>{
@@ -115,7 +122,7 @@ works.forEach((w,i)=>{
   b.textContent=w.后台.作品;b.onclick=()=>select(i);tr.insertCell().appendChild(b);
   for(const k of ['播放量','涨粉量','2s跳出率','5s完播率','近1分留存','平均播放时长','完播率'])cell(tr,w.指标[k]);
 });
-for(const h of [1,3,6,12,24,48,72,168,336,720])$('window').add(new Option('约 '+h+' 小时',h,false,h===12));
+for(const h of batch.同周期小时)$('window').add(new Option('约 '+h+' 小时',h,false,h===12));
 $('window').onchange=compare;compare();select(0);
 </script>
 </html>

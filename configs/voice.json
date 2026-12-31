@@ -9,7 +9,7 @@
     "bit_rate": 64000
   },
   "voice_settings": {
-    "speed": 1.12,
+    "speed": 1.0,
     "volume": 1.0,
     "pitch": 0,
     "instructions": [

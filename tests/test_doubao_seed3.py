@@ -51,7 +51,7 @@ class ContinuousNarrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(init["model_id"], "doubao-seed-tts-3.0")
         self.assertNotIn("voice_id", init)
         self.assertNotIn("speak_chapter_headings", init)
-        self.assertEqual(init["voice_settings"]["speed"], 1.12)
+        self.assertEqual(init["voice_settings"]["speed"], 1.0)
         self.assertTrue(init["voice_settings"]["instructions"])
         self.assertEqual("".join(m["content"] for m in socket.sent[1:-1]), "\n\n".join(self.sections))
 

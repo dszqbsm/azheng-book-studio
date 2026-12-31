@@ -1,12 +1,14 @@
+import csv
 import json
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from datetime import timedelta
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from douyin_archive import align, encode
+from douyin_archive import align, encode, work_archive
 from douyin_collection import collect, csv_data
 from douyin_exports import KINDS, clock, extract_page, hour_series, select_work
 
@@ -44,6 +46,74 @@ class CollectionRules(unittest.TestCase):
         self.assertFalse(hour_series({"流量": {"指标": {"播放量": 5}, "趋势": exports["流量"]["趋势"][:1]}},
                                     clock("2026-01-01 13:20"), clock("2026-01-01 14:10"), [])[1])
 
+    def test_72_96_hour_channel_efficiency(self):
+        start = clock("2026-01-01 13:00")
+        views, follows = [], []
+        for i in range(97):
+            stamp = str(start + timedelta(hours=i))
+            featured = 50 if i < 72 else 150
+            views.append({"日期": stamp, "播放量": str(100 + featured), "抖音": "100", "抖音精选": str(featured)})
+            follows.append({"日期": stamp, "涨粉量": "1", "抖音": "0", "抖音精选": "1"})
+        exports = {"流量": {"指标": {"播放量": 17050}, "趋势": views},
+                   "粉丝": {"指标": {"涨粉量": 97}, "趋势": follows}}
+        issues = []
+        timeline, periods = hour_series(exports, start, start + timedelta(hours=96, minutes=5), issues)
+        self.assertFalse(issues)
+        self.assertEqual(timeline[72]["新增抖音精选千播涨粉"], 6.667)
+        self.assertEqual(timeline[72]["累计抖音播放量"], 7300)
+        self.assertEqual(timeline[72]["新增抖音千播涨粉"], 0)
+        self.assertEqual([p["目标小时"] for p in periods[-2:]], [72, 96])
+        self.assertEqual(periods[-2]["累计抖音精选千播涨粉"], 20)
+        last = periods[-1]
+        self.assertEqual((last["累计播放量"], last["累计涨粉量"], last["累计千播涨粉"]), (16800, 96, 5.714))
+        self.assertEqual((last["累计抖音播放量"], last["累计抖音涨粉量"]), (9600, 0))
+        self.assertEqual((last["累计抖音精选播放量"], last["累计抖音精选涨粉量"]), (7200, 96))
+        self.assertEqual(last["累计抖音精选千播涨粉"], 13.333)
+        exports["粉丝"]["文件时间"] = str(start + timedelta(hours=95, minutes=55))
+        last = hour_series(exports, start, start + timedelta(hours=96), [])[1][-1]
+        self.assertIn("累计抖音精选播放量", last)
+        self.assertNotIn("累计抖音精选涨粉量", last)
+        self.assertNotIn("累计抖音精选千播涨粉", last)
+
+    def test_channel_gap_zero_and_total_difference(self):
+        start = clock("2026-01-01 12:00")
+        views, follows = [], []
+        for i, featured in enumerate([0, "--", 2]):
+            stamp = str(start + timedelta(hours=i))
+            views.append({"日期": stamp, "播放量": 10, "抖音": 10, "抖音精选": featured})
+            follows.append({"日期": stamp, "涨粉量": 1, "抖音": 1, "抖音精选": 0})
+        exports = {"流量": {"指标": {"播放量": 30}, "趋势": views},
+                   "粉丝": {"指标": {"涨粉量": 3}, "趋势": follows}}
+        issues = []
+        hourly, periods = hour_series(exports, start, start + timedelta(hours=3), issues)
+        self.assertEqual(periods[0]["累计抖音精选播放量"], 0)
+        self.assertNotIn("累计抖音精选千播涨粉", periods[0])
+        self.assertNotIn("累计抖音精选播放量", periods[-1])
+        self.assertEqual(periods[-1]["累计抖音精选涨粉量"], 0)
+        self.assertEqual(hourly[-1]["新增抖音精选千播涨粉"], 0)
+        self.assertEqual(periods[-1]["累计播放量"], 30)
+        self.assertEqual(periods[-1]["累计抖音千播涨粉"], 100)
+        self.assertIn("缺值", str(issues))
+        self.assertIn("有差异", str(issues))
+
+    def test_release_copy_and_original_text(self):
+        tags = ["#读书分享", "#精读名著", "#历史人物", "#人性博弈", "#资治通鉴"]
+        text = {"titles": {"douyin": "示例"}, "tags": tags, "description": "简介"}
+        record = {"作品": "示例", "作品ID": "1", "发布时间": "2026-01-01 12:00"}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "creative_pack.json"
+            source.write_bytes(encode(text))
+            for title, expected in (("示例 #读书", "极简"), ("示例 #读书分享", "原标签极简"),
+                                    ("示例 简介 #读书分享", "历史含简介"), ("改题 #读书", None)):
+                online = " ".join([title, *tags[1:]])
+                record["列表导出"] = {"作品名称": online}
+                check = work_archive(Path(tmp), None, record, [], [])[1]
+                self.assertEqual(check["匹配口径"], expected)
+                self.assertEqual(check["发布文案核对"], "一致" if expected else "有差异")
+                self.assertEqual(check["线上文案"], online)
+                self.assertEqual(check["交接标签"], tags)
+            self.assertEqual(source.read_bytes(), encode(text))
+
     def test_caption_and_track_switch(self):
         r = align([{"时间": "00:10", "留存": "23%", "同类作品": "25.5%"}],
                   [{"start": 9, "end": 11, "text": "字幕"}],
@@ -77,7 +147,7 @@ class BatchTests(unittest.TestCase):
         for kind in KINDS:
             self.workbook(kind)
 
-    def workbook(self, kind):
+    def workbook(self, kind, split=False):
         book = Workbook()
         info = book.active
         info.title = "指标数据"
@@ -85,8 +155,9 @@ class BatchTests(unittest.TestCase):
         info.append(["5" if kind == "流量" else "1" if kind == "粉丝" else "10%"])
         sheet = book.create_sheet(KINDS[kind])
         if kind in ("流量", "粉丝"):
-            sheet.append(["日期", "播放量" if kind == "流量" else "涨粉量"])
-            sheet.append(["2026-01-01 13:00", "5" if kind == "流量" else "1"])
+            sheet.append(["日期", "播放量" if kind == "流量" else "涨粉量"] + (["抖音", "抖音精选"] if split else []))
+            channels = ["3", "2"] if kind == "流量" else ["0", "1"]
+            sheet.append(["2026-01-01 13:00", "5" if kind == "流量" else "1"] + (channels if split else []))
         else:
             sheet.append(["时间", "留存" if kind == "留存" else "跳出率", "同类作品"])
             sheet.append(["00:07", "32%", "33%"])
@@ -126,6 +197,23 @@ class BatchTests(unittest.TestCase):
         w = json.loads((self.p/"a/完整数据合并.json").read_bytes())["作品"][0]
         self.assertNotIn("涨粉量", w["指标"])
         self.assertEqual(w["指标"]["列表_千播主页访问量"], 200)
+
+    def test_channel_columns_in_both_packages(self):
+        for kind in ("流量", "粉丝"):
+            self.workbook(kind, split=True)
+        self.deliver("split")
+        data = json.loads((self.p/"split/完整数据合并.json").read_bytes())
+        self.assertIn(96, data["同周期小时"])
+        self.assertEqual(data["作品"][0]["同周期数据对照"][0]["累计抖音精选千播涨粉"], 500)
+        for name in ("完整数据包", "AI分析资料包"):
+            with zipfile.ZipFile(self.p/"split"/(name+".zip")) as z:
+                for tab in ("同周期数据对照", "逐小时播放与涨粉"):
+                    raw = z.read("03_汇总数据/" + tab + ".csv").decode("utf-8-sig")
+                    row = next(csv.DictReader(raw.splitlines()))
+                    self.assertEqual(row["累计抖音播放量"], "3")
+                    self.assertEqual(row["累计抖音精选涨粉量"], "1")
+                    self.assertEqual(float(row["累计抖音精选千播涨粉"]), 500)
+                self.assertIn("抖音精选", z.read("04_交互式图表/作品数据对照.html").decode())
 
     def test_wrong_sheet_duplicate_id_and_conflict(self):
         self.deliver("ok")

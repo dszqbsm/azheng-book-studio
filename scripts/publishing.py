@@ -4,10 +4,25 @@ import hashlib
 import json
 import math
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+
+from core import validate_target_minutes
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / 'configs/publishing.json'
 CHAPTER_TIMELINE = 'subtitles/chapter_timeline.json'
+_allow_sleep_tag = ContextVar('allow_sleep_tag', default=False)
+
+
+@contextmanager
+def sleep_tag_experiment(enabled):
+    """One CLI invocation, including its nested rechecks. Never persist permission."""
+    token = _allow_sleep_tag.set(enabled)
+    try:
+        yield
+    finally:
+        _allow_sleep_tag.reset(token)
 
 
 def load_config():
@@ -15,7 +30,7 @@ def load_config():
 
 
 def _nonempty_single_line(value):
-    return isinstance(value, str) and bool(value.strip()) and not any(c in value for c in '\r\n')
+    return isinstance(value, str) and bool(value.strip()) and value.splitlines() == [value]
 
 
 def normalize_anchor_text(text):
@@ -34,8 +49,9 @@ def opening_anchor_end(text, anchor, source):
 
 
 def validate_opening_video(value, script_norm=None):
-    if not isinstance(value, dict) or value.get('mode') not in ('dynamic', 'static'):
+    if not isinstance(value, dict) or value.get('mode', 'dynamic') not in ('dynamic', 'static'):
         raise ValueError('opening_video.mode must be dynamic or static')
+    value = {'mode': 'dynamic', **value}
     dynamic = value['mode'] == 'dynamic'
     for key in ('end_anchor', 'scene_intent'):
         if dynamic or key in value:
@@ -46,7 +62,7 @@ def validate_opening_video(value, script_norm=None):
         raise ValueError('opening_video.end_anchor must contain at least 4 normalized characters')
     if dynamic and script_norm is not None:
         if opening_anchor_end(script_norm, value['end_anchor'], 'script.md') > 180:
-            raise ValueError('opening_video.end_anchor must end within the first 180 normalized characters')
+            raise ValueError('opening_video.end_anchor 末字须在正文前 180 个归一化字符内，建议落在第 120–155 个汉字')
     return value
 
 
@@ -59,6 +75,8 @@ def validate_titles(titles):
         title = titles.get(key)
         if not _nonempty_single_line(title):
             raise ValueError(f"{platform['name']}: missing or invalid single-line title")
+        if key == 'douyin' and '#' in title:
+            raise ValueError('titles.douyin must not include tags. Supply the five tags separately.')
         count = len(title)
         limit = platform['max_characters']
         if limit is not None and count > limit:
@@ -86,6 +104,16 @@ def validate_chapters(document):
     return result
 
 
+def publication_tags(tags):
+    """Map the legacy lead tag on output without modifying the approved source."""
+    return ['#读书' if t == '#读书分享' else t for t in tags]
+
+
+def douyin_copy(data):
+    """Use the release tags returned by validate_package in every format."""
+    return ' '.join([data['titles']['douyin'], *data['tags']])
+
+
 def validate_description_and_tags(description, tags, book_title, config):
     if not isinstance(description, str) or not description.strip() or len(description.splitlines()) != 1:
         raise ValueError('Description must be one nonempty line')
@@ -108,6 +136,7 @@ def validate_description_and_tags(description, tags, book_title, config):
     exact_count = rules.get('exact_count', 5)
     if len(tags) != exact_count:
         raise ValueError(f'Expected exactly {exact_count} tags, got {len(tags)}')
+    tags = publication_tags(tags)
     if len(set(tags)) != len(tags):
         raise ValueError('Duplicate tags are not allowed')
     for tag in tags:
@@ -115,12 +144,14 @@ def validate_description_and_tags(description, tags, book_title, config):
             raise ValueError(f'Invalid tag format: {tag}')
     forbidden = set(rules.get('forbidden_tags', []))
     hit_forbidden = [t for t in tags if t in forbidden]
-    if hit_forbidden:
+    if hit_forbidden and not (_allow_sleep_tag.get() and len(hit_forbidden) == 1):
         raise ValueError('Forbidden tags present: ' + ', '.join(hit_forbidden))
     required = rules.get('required_tags', [])
     missing_required = [t for t in required if t not in tags]
     if missing_required:
         raise ValueError('Missing required tags: ' + ', '.join(missing_required))
+    if required and tags[0] != required[0]:
+        raise ValueError(f'First tag must be {required[0]}')
     if rules.get('require_book_title_tag', True):
         # Support either full title (#史记·淮阴侯列传) or split segment (#史记 / #淮阴侯列传)
         segments = [seg.strip() for seg in re.split(r'[·・\s/—\-]+', title) if seg.strip()]
@@ -210,8 +241,7 @@ def _validate_creative_pack(data, script_path, *, require_screen_copy=False):
     collection_name = book.get('collection')
     if collection_name not in config['collections']:
         raise ValueError('creative_pack.book.collection must be one of: ' + ', '.join(config['collections']))
-    if 'target_minutes' in book and (type(book['target_minutes']) is not int or not 20 <= book['target_minutes'] <= 30):
-        raise ValueError('creative_pack.book.target_minutes must be an integer from 20 to 30')
+    notice = validate_target_minutes(book['target_minutes']) if 'target_minutes' in book else None
     if book.get('collection_action', 'suggest_create') not in ('existing', 'create', 'suggest_create'):
         raise ValueError('creative_pack.book.collection_action is invalid')
     for field in ('author', 'collection_reason', 'collection_description'):
@@ -229,6 +259,10 @@ def _validate_creative_pack(data, script_path, *, require_screen_copy=False):
             raise ValueError(f'creative_pack.cover.{field} is required')
     if any(mark in cover['display_title'] for mark in '《》'):
         raise ValueError('creative_pack.cover.display_title should omit book-name brackets')
+    source_title = re.split(r'[·・]', book['title'], maxsplit=1)[0]
+    cover_notes = []
+    if source_title != book['title'] and not cover['subtitle'].startswith(source_title + '｜'):
+        cover_notes.append(f'选篇可用四字典故或主角名作大字，副字建议以「{source_title}｜」开头。')
 
     notes = data.get('narration_notes', {})
     if not isinstance(notes, dict) or type(notes.get('speak_chapter_headings', False)) is not bool:
@@ -301,10 +335,13 @@ def _validate_creative_pack(data, script_path, *, require_screen_copy=False):
     return {
         'ok': True,
         'book_title': book['title'],
+        **({'target_minutes_warning': notice} if notice else {}),
+        **({'cover_notes': cover_notes} if cover_notes else {}),
         'opening_video': opening,
         'collection': collection_name,
         'titles': titles,
         'tags': data['tags'],
+        'publication_tags': publication_tags(data['tags']),
         'chapters': chapter_summary,
         'pinned_comment': pinned,
         'speak_chapter_headings': speak_headings,
@@ -372,7 +409,7 @@ def validate_package(path):
     for key, value in locked.items():
         if key in raw and raw[key] != value:
             raise ValueError(f'Publishing field {key} differs from creative_pack.json')
-    data = {**raw, **locked}
+    data = {**raw, **locked, 'tags': creative['publication_tags']}
 
     def local_file(value):
         if not _nonempty_single_line(value) or Path(value).is_absolute():
@@ -424,6 +461,10 @@ def render_cover_review(path):
     box = (round(width * x0 / 100), round(masked.height * y0 / 100),
            round(width * x1 / 100), round(masked.height * y1 / 100))
     masked.paste('#CB2044', box)
+    # Simulate the lower-left play counter on a copy, leaving both originals intact.
+    counter_top = round(masked.height * .92)
+    masked.paste('#252426', (0, counter_top, round(width * .42), masked.height))
+    ImageDraw.Draw(masked).text((3, counter_top), '> 2,027', fill='white')
     panels = [('3:4', portrait), ('3:4 + badge', masked), ('4:3', thumbnail(covers['4:3']))]
     refs = review['references_by_collection'].get(data['collection']['name'], {})
     for ratio, filename in refs.items():
@@ -445,7 +486,7 @@ def render_package(path):
 
 
 def package_markdown(data, titles, chapters, covers):
-    lines = ['# 发布包', '', '## 四平台标题', '']
+    lines = ['# 发布包', '', '## 抖音发布文案（极简）', '', douyin_copy(data), '', '## 四平台标题', '']
     lines += [f"- {t['platform']}（{t['characters']}字）：{t['title']}" for t in titles]
     lines += ['', '## 简介', '', data['description'], '', '## 推荐标签', '', ' '.join(data['tags']), '', '## 章节', '', '```text']
     lines += [f"{c['timestamp']} {c['title']}" for c in chapters['chapters']]
@@ -471,11 +512,28 @@ if __name__ == '__main__':
     modes.add_argument('--chapters', action='store_true', help='Validate chapter names instead of platform titles')
     modes.add_argument('--package', action='store_true', help='Validate and render the complete publication package')
     modes.add_argument('--cover-review', action='store_true', help='Preview package covers and portrait badge as a PNG')
+    modes.add_argument('--cover-subtitle', choices=('3:4', '4:3'), help='Render the approved two-line subtitle as a transparent PNG')
+    parser.add_argument('--font', type=Path, help='CJK font for --cover-subtitle (defaults to Windows KaiTi)')
     modes.add_argument('--creative', action='store_true', help='Validate Gemini creative_pack.json handoff contract')
+    parser.add_argument('--allow-sleep-tag', action='store_true', help='仅本次命令允许一个助眠标签做单变量测试')
     parser.add_argument('--script', type=Path, help='Optional script.md path used with --creative to verify anchor sentences')
     parser.add_argument('--output', type=Path, help='Write package Markdown or a cover review PNG to a new file')
     args = parser.parse_args()
+    _allow_sleep_tag.set(args.allow_sleep_tag)
     try:
+        if args.cover_subtitle:
+            from cover_layout import subtitle_layer
+            if not args.output or args.output.suffix.lower() != '.png':
+                raise ValueError('--cover-subtitle requires --output FILE.png')
+            pack, _, _ = _read_creative_pack(args.input, args.script)
+            layer = subtitle_layer(pack['cover']['subtitle'], load_config()['covers'],
+                                   args.cover_subtitle, args.font or 'C:/Windows/Fonts/simkai.ttf')
+            with args.output.open('xb') as output:
+                layer.save(output, format='PNG')
+            print(json.dumps({'ok': True, 'output': str(args.output)}, ensure_ascii=False))
+            raise SystemExit(0)
+        if args.font:
+            raise ValueError('--font requires --cover-subtitle')
         if args.cover_review:
             if not args.output or args.output.suffix.lower() != '.png':
                 raise ValueError('--cover-review requires --output FILE.png')
@@ -502,5 +560,5 @@ if __name__ == '__main__':
             raise ValueError('--output requires --package or --cover-review')
         validate = validate_chapters if args.chapters else validate_titles
         print(json.dumps(validate(json.loads(args.input.read_text(encoding='utf-8-sig'))), ensure_ascii=False, indent=2))
-    except (ValueError, FileExistsError) as error:
+    except (ValueError, OSError) as error:
         parser.exit(2, str(error) + '\n')

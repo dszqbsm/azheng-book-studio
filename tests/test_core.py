@@ -3,10 +3,24 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from core import *
 class CoreTests(unittest.TestCase):
+ def test_target_minutes_new_and_legacy(self):
+  with tempfile.TemporaryDirectory() as t:
+   for minutes in (21,22,23,24):
+    self.assertIsNone(validate_target_minutes(minutes))
+    p=Path(t)/str(minutes);init(p,"短篇",minutes)
+    self.assertEqual(read(p/"book.json")["minutes"],minutes)
+   for minutes in (25,26,27,28):
+    self.assertIn("旧工程",validate_target_minutes(minutes))
+    with self.assertRaisesRegex(ValueError,"21–24"): init(Path(t)/str(minutes),"新建",minutes)
+   for minutes in (20,29,30,22.0, True, "23", None):
+    with self.assertRaisesRegex(ValueError,"target_minutes"): validate_target_minutes(minutes)
  def test_project_and_versions(self):
   with tempfile.TemporaryDirectory() as t:
    p=Path(t)/"episode";init(p,"测试书");source=Path(t)/"text.md";source.write_text("## 章节一\n为什么读书。\n## 章节二\n因为理解人生。",encoding="utf-8")
    result=ingest(p,source);self.assertEqual(result["chapters"],2);self.assertGreater(result["hanzi"],0);self.assertTrue(status(p)["artifacts"]["script"]["valid"])
+   self.assertEqual(result["target"],22*315)
+   self.assertEqual(result["hanzi"],len("为什么读书因为理解人生"))
+   self.assertEqual((result["recommended_hanzi"],result["hanzi_status"]),([6500,7400],"below"))
    (p/"script.md").write_text("changed",encoding="utf-8");self.assertFalse(status(p)["artifacts"]["script"]["valid"])
  def test_timeline(self):
   b=dict(duration=20,shots=[dict(id="1",start=0,end=10),dict(id="2",start=10,end=20)])

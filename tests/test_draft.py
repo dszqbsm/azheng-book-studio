@@ -96,7 +96,7 @@ class DraftLayoutTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         p = self.project = Path(temp.name) / "ep"
-        init(p, "茶馆", 20)
+        init(p, "茶馆", 22)
         # Existing layout fixtures represent pre-opening projects.
         book = json.loads((p / "book.json").read_text(encoding="utf-8"))
         book.pop("dynamic_opening", None)
@@ -135,7 +135,7 @@ class DraftLayoutTests(unittest.TestCase):
             "titles": {"xiaohongshu": "《茶馆》王利发守得住吗", "douyin": "《茶馆》生意怎么做不下去了",
                        "weixin_channels": "《茶馆》守不住的生意", "kuaishou": "茶馆里的王利发"},
             "description": "王利发一次次想办法守住茶馆。",
-            "tags": ["#读书分享", "#精读名著", "#茶馆", "#人情世故", "#经典重读"],
+            "tags": ["#读书", "#精读名著", "#茶馆", "#人情世故", "#经典重读"],
             "cover": {"display_title": "茶馆", "subtitle": "开门继续做生意", "scene_intent": "王利发推开店门"},
             "chapters": [
                 {"display_title": "开场", "anchor_sentence": "老掌柜打开茶馆的门"},
@@ -156,7 +156,7 @@ class DraftLayoutTests(unittest.TestCase):
         build_chapter_timeline(p, evidence)
 
     def test_brand_seal_spans_full_video_not_last_subtitle(self):
-        export(self.project, layout="horizontal")
+        export(self.project)
         draft = self.captured["script"]
         self.assertEqual(draft.canvas, (1920, 1080, 30))
         self.assertNotIn("Vertical frame", draft.tracks)
@@ -228,13 +228,25 @@ class DraftLayoutTests(unittest.TestCase):
 
     def test_vertical_requires_screen_copy_before_generating_a_draft(self):
         with self.assertRaisesRegex(ValueError, "screen_copy"):
-            export(self.project)
+            export(self.project, layout="vertical")
         self.write_creative_pack()
         with self.assertRaisesRegex(ValueError, "screen_copy"):
             export(self.project, layout="vertical")
         self.assertFalse(any((self.project / "draft").iterdir()))
-        export(self.project, layout="horizontal")
+        export(self.project)
         self.assertEqual(self.captured["script"].canvas, (1920, 1080, 30))
+        self.assertNotIn("Vertical frame", self.captured["script"].tracks)
+
+    def test_cli_native_default_and_explicit_portrait(self):
+        from studio import main
+        from contextlib import redirect_stdout
+        from io import StringIO
+        self.write_creative_pack(SCREEN_COPY, opening_video={"mode":"static"})
+        for args, canvas in (([], (1920, 1080, 30)), (["--layout","vertical"], (1080, 1920, 30))):
+            with patch.object(sys, "argv", ["studio.py","draft",str(self.project),*args]), redirect_stdout(StringIO()):
+                main()
+            self.assertEqual(self.captured["script"].canvas, canvas)
+            self.assertEqual("Vertical frame" in self.captured["script"].tracks, bool(args))
 
     def test_upstream_static_overrides_book_and_skips_dynamic_assets(self):
         p = self.project
@@ -341,13 +353,13 @@ class DraftLayoutTests(unittest.TestCase):
             for _, y in ys:
                 self.assertAlmostEqual((1 - y) * 1920 / 2, 924)
 
-    def test_default_vertical_has_exact_window_and_safely_placed_tracks(self):
+    def test_explicit_vertical_has_exact_window_and_safely_placed_tracks(self):
         self.write_creative_pack(SCREEN_COPY)
         from vertical_frame import render_badge, render_line, warm_background
 
         with (patch("vertical_frame.render_line", wraps=render_line) as draw_line,
               patch("vertical_frame.render_badge", wraps=render_badge) as draw_badge):
-            export(self.project)
+            export(self.project, layout="vertical")
             self.assertEqual([call.args[0] for call in draw_line.call_args_list],
                              [SCREEN_COPY["top_line1"], SCREEN_COPY["top_line2"]])
             self.assertEqual(draw_badge.call_args.args[0], SCREEN_COPY["bottom_tagline"])

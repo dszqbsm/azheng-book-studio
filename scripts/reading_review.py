@@ -6,7 +6,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from PIL import ImageFont
-from core import read, digest, defaults
+from core import read, digest, defaults, hanzi_budget, validate_target_minutes
 from direction import CONFIG
 from publishing import read_creative_pack
 from subtitles import clean_cues, validate_short_cues
@@ -25,14 +25,16 @@ def captions(p):
     return cues
 
 
-def voice_plan(p, history=None, *, vertical=True, review_audio=True, backend=None):
+def voice_plan(p, history=None, *, vertical=None, review_audio=True, backend=None):
+    config = defaults()
+    if vertical is None:
+        vertical = config.get("default_layout", "horizontal") == "vertical"
     pack, _, sections = read_creative_pack(p, require_screen_copy=vertical)
     text = "".join(sections)
     count = len(re.findall(r"[\u4e00-\u9fff]", text))
     name = voice_backend(p, backend)
     profile = profile_for(name)
     voice, speed = profile["voice_id"], profile["voice_settings"]["speed"]
-    config = defaults()
     guard = config["duration_guardrails"]
     lower, upper = guard["min_minutes"], guard["max_minutes"]
     if history is None and (p/"voice_history.json").is_file():
@@ -46,7 +48,10 @@ def voice_plan(p, history=None, *, vertical=True, review_audio=True, backend=Non
             samples.append(rate)
     cpm = statistics.median(samples) if samples else config["hanzi_per_minute"]
     minutes = count / cpm
-    status = "too_short" if minutes < lower else "too_long" if minutes > upper else "ok"
+
+    def duration_status(value):
+        return "too_short" if value < lower else "too_long" if value > upper else "ok"
+
     state = read(p/"STORY_PROJECT.json") if (p/"STORY_PROJECT.json").exists() else {}
     cues = captions(p) if review_audio and (p/"subtitles/captions.json").exists() else []
     names = pack.get("narration_notes", {}).get("pronunciation_hints", [])
@@ -56,12 +61,23 @@ def voice_plan(p, history=None, *, vertical=True, review_audio=True, backend=Non
         checks.append({"hint": hint, "occurrences": text.count(term),
                        "listen": [[c["start"], c["end"]] for c in cues if term in c["text"]]})
     duration = read(p/"audio/final.json")["duration"] if review_audio and (p/"audio/final.json").is_file() else None
-    result = {"voice_backend": name, "voice_id": voice, "model_id": profile["model_id"],
+    target = pack["book"].get("target_minutes")
+    if target is None:
+        book = read(p/"book.json") if (p/"book.json").is_file() else {}
+        target = book.get("minutes", guard["default_minutes"])
+    result = {"voice_backend": name, "voice_id": voice, "model_id": profile["model_id"], "speed": speed,
+              **hanzi_budget(count, config),
               "hanzi": count, "matched_samples": len(samples), "hanzi_per_minute": round(cpm, 2),
               "estimated_seconds": round(minutes*60, 2), "estimated_minutes": round(minutes, 4),
-              "guardrail_minutes": [lower, upper], "duration_status": status,
-              "target_minutes": pack["book"].get("target_minutes", guard["default_minutes"]),
+              "guardrail_minutes": [lower, upper], "duration_status": duration_status(minutes),
+              "target_minutes": target,
               "duration_policy": state.get("duration_policy", "guarded"), "pronunciation": checks}
+    notice = validate_target_minutes(target)
+    if notice:
+        result["target_minutes_warning"] = notice
+    if duration is not None:
+        result["actual_minutes"] = round(duration/60, 4)
+        result["actual_duration_status"] = duration_status(duration/60)
     metadata = state.get("voice_metadata")
     if duration and metadata and (p/metadata).resolve().is_relative_to(p.resolve()) and (p/metadata).is_file():
         info = read(p/metadata)

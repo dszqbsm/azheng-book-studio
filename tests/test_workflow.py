@@ -260,34 +260,65 @@ class WorkflowTests(unittest.TestCase):
             aligned_letters(self.p,{**raw,"audio_sha256":"wrong"},"甲")
 
     def test_voice_duration_boundaries_use_unrounded_estimate(self):
-        self.assertEqual(read(self.p/"book.json")["minutes"], 25)
-        for count, expected in ((5082, "too_short"), (8029, "too_short"), (8030, "ok"),
-                                (9125, "ok"), (10220, "ok"), (10221, "too_long"), (15330, "too_long")):
+        self.assertEqual(read(self.p/"book.json")["minutes"], 22)
+        for count, expected in ((6299, "too_short"), (6300, "ok"), (6499, "ok"),
+                                (6500, "ok"), (6700, "ok"), (6863, "ok"), (7200, "ok"),
+                                (7400, "ok"), (7401, "ok"), (7875, "ok"), (7876, "too_long")):
             with self.subTest(count=count), patch("reading_review.read_creative_pack",
                     return_value=({"book":{}}, {}, ["甲"*count+"。123！"])):
                 result = voice_plan(self.p)
-                self.assertEqual(result["hanzi_per_minute"], 365)
-                self.assertEqual(result["guardrail_minutes"], [22,28])
+                self.assertEqual(result["speed"], 1.0)
+                self.assertEqual(result["target_minutes"], 22)
+                self.assertEqual(result["hanzi_per_minute"], 315)
+                self.assertEqual(result["guardrail_minutes"], [20,25])
+                self.assertEqual(result["recommended_hanzi"], [6500,7400])
+                self.assertEqual(result["hanzi_status"], "below" if count<6500 else "above" if count>7400 else "ok")
                 self.assertEqual(result["duration_status"], expected)
-                self.assertAlmostEqual(result["estimated_minutes"], count/365, places=4)
+                self.assertAlmostEqual(result["estimated_minutes"], count/315, places=4)
+
+    def test_voice_plan_uses_layout_and_reports_actual_duration_separately(self):
+        from production import run
+        args = SimpleNamespace(input=None, output=None, layout=None)
+        with patch("reading_review.read_creative_pack",
+                   return_value=({"book":{"target_minutes":28}}, {}, ["甲"*6863])) as pack:
+            for layout in (None, "horizontal", "vertical"):
+                args.layout = layout
+                run("voice-plan", self.p, args)
+                pack.assert_called_with(self.p, require_screen_copy=layout=="vertical")
+            for seconds, state in ((1199.999, "too_short"), (1200, "ok"),
+                                   (1500, "ok"), (1500.001, "too_long")):
+                save(self.p/"audio/final.json", {"duration":seconds})
+                plan = voice_plan(self.p)
+                self.assertEqual(plan["duration_status"], "ok")
+                self.assertEqual(plan["actual_duration_status"], state)
+                self.assertIn("旧工程", plan["target_minutes_warning"])
+            self.assertNotIn("actual_minutes", voice_plan(self.p, review_audio=False))
+
+    def test_voice_plan_keeps_init_target_if_handoff_omits_minutes(self):
+        save(self.p/"book.json", {"minutes":24})
+        with patch("reading_review.read_creative_pack", return_value=({"book":{}}, {}, ["甲"*6863])):
+            self.assertEqual(voice_plan(self.p)["target_minutes"], 24)
 
     def test_review_uses_configured_budget_and_accepts_legacy_plan(self):
         from writing import review
-        plan = dict(minutes=25, proposals=[{}, {}, {}], mode="A", mode_selection_rationale="故事",
+        plan = dict(proposals=[{}, {}, {}], mode="A", mode_selection_rationale="故事",
                     chapters=[dict(chapter_id="01", title="开篇", question="谁", interpretation="动作",
                                    transition_question="为何", emotion_role="悬念", fact_notes="已核",
-                                   evidence=["a"], target_hanzi=9125)])
+                                   evidence=["a"], target_hanzi=6930)])
         save(self.p/"research/sources.json", {"a":{"status":"verified"}})
         save(self.p/"writing-plan.json", plan)
-        for count in (8500, 9800, 10220, 10221):
+        for count in (6299, 6300, 6863, 7400, 7875, 7876):
             (self.p/"chapters/01.md").write_text("甲"*count, encoding="utf8")
             r = review(self.p)
-            self.assertEqual(r["issues"], [] if count <= 10220 else ["script_over_duration_budget"])
-            self.assertEqual(r["target_hanzi"], 9125)
-            self.assertEqual(r["estimated_minutes"], count / 365)
-        plan["chapters"][0]["target_hanzi"] = 7500
-        save(self.p/"writing-plan.json", plan)
-        self.assertNotIn("budget_total", review(self.p)["issues"])
+            expected = ["script_under_duration_budget"] if count<6300 else ["script_over_duration_budget"] if count>7875 else []
+            self.assertEqual(r["issues"], expected)
+            self.assertEqual(r["target_hanzi"], 6930)
+            self.assertEqual(r["estimated_minutes"], count / 315)
+        plan["minutes"] = 25
+        for old_budget in (7500, 9125):
+            plan["chapters"][0]["target_hanzi"] = old_budget
+            save(self.p/"writing-plan.json", plan)
+            self.assertNotIn("budget_total", review(self.p)["issues"])
 
     def test_static_dashboard_ignores_old_opening_files(self):
         self.board()
@@ -308,11 +339,13 @@ class WorkflowTests(unittest.TestCase):
         history=self.p/"rates.json"
         profile=read(Path(__file__).resolve().parents[1]/"configs/voice.json")
         row=dict(voice_id=profile["voice_id"],speed=profile["voice_settings"]["speed"],hanzi=348,seconds=60)
-        save(history,[row,{**row,"speed":.7,"hanzi":10}])
+        save(history,[row,{**row,"speed":1.12,"hanzi":365}])
         with patch("reading_review.read_creative_pack",return_value=({"book":{}},{},["甲乙"])):
             self.assertEqual(voice_plan(self.p,history)["hanzi_per_minute"],348)
             save(self.p/"voice_history.json", [row,{**row,"hanzi":372},{**row,"speed":.7,"hanzi":10}])
             self.assertEqual(voice_plan(self.p)["hanzi_per_minute"],360)
+            save(self.p/"voice_history.json", [{**row,"speed":1.12,"hanzi":365}])
+            self.assertEqual(voice_plan(self.p)["hanzi_per_minute"],315)
 
     def test_score_guards(self):
         file=self.p/"score.json"
@@ -374,6 +407,18 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             performance(self.p,file)
         self.assertIn("&lt;b&gt;",offline_page("示例",[("抖音","<b>")],{}))
+
+    def test_performance_retains_separate_72h_and_96h_snapshots(self):
+        save(self.p/"creative_pack.json", {"titles":{"douyin":"苏秦合纵"}})
+        file = self.p/"metrics.json"
+        for period, views, day in (("24h", 2027, 2), ("72h", 2300, 4), ("96h", 2500, 5)):
+            save(file, dict(platform="douyin", release="v01", window=period, cover="v02",
+                            opening="v01", topic="苏秦", observed_at=f"2026-01-{day:02}",
+                            views=views))
+            performance(self.p, file)
+        rows = performance(self.p)
+        self.assertEqual({r["window"]: [s["views"] for s in r["snapshots"]] for r in rows},
+                         {"24h":[2027], "72h":[2300], "96h":[2500]})
 
     def test_render_qc_flags_black_silence_and_missing_chapter(self):
         import subprocess

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from core import read
 from douyin_archive import encode, local_paths, work_archive
-from douyin_exports import (clock, export_map, hour_series, metrics, page_sources,
+from douyin_exports import (CHANNELS, WINDOWS, clock, export_map, hour_series, metrics, page_sources,
                             read_exports, select_work)
 
 
@@ -189,7 +189,7 @@ def collect(root, request, output):
     mapping = export_map(exports)
     index = select_index(root)
     tables, files, seen, snapshots = {}, {}, set(), []
-    data = {"采集时间": str(observed), "时区": "北京时间", "作品": []}
+    data = {"采集时间": str(observed), "时区": "北京时间", "同周期小时": WINDOWS, "作品": []}
     if cfg.get("列表时间"):
         data["列表时间"] = cfg["列表时间"]
     for spec in specs:
@@ -206,7 +206,14 @@ def collect(root, request, output):
         files.update(account_files(batch))
         data["账号"] = read(batch / "账号数据.json")
     for name, rows in tables.items():
-        files[f"03_汇总数据/{name}.csv"] = csv_data(rows, ["作品", "作品编号", "发布时间"])
+        columns = ["作品", "作品编号", "发布时间"]
+        if name in ("逐小时播放与涨粉", "同周期数据对照"):
+            hourly = name == "逐小时播放与涨粉"
+            columns += ["小时起点"] if hourly else ["目标小时", "截止整点_不含", "实际分钟"]
+            for prefix in (("新增", "累计") if hourly else ("累计",)):
+                columns.extend(prefix + c + k for c in ("", *CHANNELS)
+                               for k in ("播放量", "涨粉量", "千播涨粉"))
+        files[f"03_汇总数据/{name}.csv"] = csv_data(rows, columns)
     records = [{"作品": w["后台"]["作品"], "作品编号": "DY-" + w["后台"]["作品ID"],
                 "发布时间": w["后台"]["发布时间"], "原表数": len(w["导出"]),
                 "待核": "；".join(w["待核"])} for w in data["作品"]]

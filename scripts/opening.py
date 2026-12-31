@@ -17,10 +17,13 @@ PLAN = "opening/plan.json"
 VIDEO = "opening/video.json"
 CAPTIONS = "subtitles/captions.json"
 STAGES = {"opening_plan", "opening_video"}
-MAX_OPENING_SECONDS = 24.0
+MAX_GROUPS = 3
+GROUP_SECONDS = 10
+MAX_OPENING_SECONDS = MAX_GROUPS * GROUP_SECONDS
 
 
 def opening_policy(p):
+    """A missing block keeps the legacy manual cue. Mode defaults in the validator."""
     path = p / "creative_pack.json"
     pack = read(path) if path.is_file() else {}
     if "opening_video" not in pack:
@@ -35,7 +38,8 @@ def require_dynamic(policy):
 
 def check_duration(end):
     if type(end) not in (float, int) or not 0 < end <= MAX_OPENING_SECONDS:
-        raise ValueError(f"动态开场 end_cue 结束于 {end} 秒，必须大于 0 秒且不得超过 24.0 秒，请退回上游调整结束句")
+        raise ValueError(f"动态开场 end_cue 结束于 {end} 秒，必须大于 0 秒且不得超过 "
+                         f"{MAX_OPENING_SECONDS} 秒，请退回上游调整结束句")
 
 
 def resolve_end_cue(policy, cues):
@@ -124,17 +128,17 @@ def prepare(project, source):
     if not isinstance(clips, list) or not clips:
         raise ValueError("Missing opening clips")
 
-    if len(clips) > 3:
-        raise ValueError("动态开场最多使用 3 组 10 秒素材")
+    if len(clips) > MAX_GROUPS:
+        raise ValueError(f"动态开场最多使用 {MAX_GROUPS} 组 {GROUP_SECONDS} 秒素材")
     start = 0
     plan = []
     for number, clip in enumerate(clips, 1):
         stop = clip.get("end", end)
         if (type(stop) not in (int, float) or not math.isfinite(stop)
-                or not start < stop <= end or stop - start > 10.000001):
-            raise ValueError(f"Invalid clip {number} cut; plan up to 10 seconds per generation")
+                or not start < stop <= end or stop - start > GROUP_SECONDS + 1e-6):
+            raise ValueError(f"Invalid clip {number} cut; plan up to {GROUP_SECONDS} seconds per generation")
         beats = _lines(clip.get("beats"), "beats")
-        if len(beats) != 10:
+        if len(beats) != GROUP_SECONDS:
             raise ValueError("Write ten one-second beats, including any edit handles")
         refs = []
         for name in _lines(clip.get("frames"), "frames"):
@@ -181,7 +185,7 @@ def prepare(project, source):
         for i, key in enumerate(clip["frames"], 1):
             shutil.copyfile(p / key, folder / f"{i:02d}{Path(key).suffix.lower()}")
         prompt = [
-            "生成一条 10 秒、16:9 横屏视频。按下文画面内容识别各镜参考图，按秒连续表演。",
+            f"生成一条 {GROUP_SECONDS} 秒、16:9 横屏视频。按下文画面内容识别各镜参考图，按秒连续表演。",
             "仅在指定切点硬切。保持人物面貌、衣着、道具与动作方向一致，不倒放，不跨镜变形。",
             "沿用参考图的年代、画风和光线。只留环境声，无对白、旁白、配乐、字幕或标识。",
             *(f"{i}–{i+1} 秒　{beat}" for i, beat in enumerate(clip["beats"])),

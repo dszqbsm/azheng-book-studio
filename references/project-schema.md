@@ -1,8 +1,8 @@
 项目schema=1。book.json记录书名作者出版社版本ISBN商品链接推荐理由主题时长模式。project_state.json各artifact记录file、sha256及inputs路径哈希；status动态校验直接输入。
 
-新建项目的 `book.json` 默认 `dynamic_opening: true`。旧项目在登记方案后启用。详见[动态开场](../modules/opening-video/GUIDE.md)。
+v2.4 新建项目默认 22 分钟、原生 16:9 横屏。`book.json` 默认 `dynamic_opening: true`。新交接包的 `opening_video.mode` 默认为 `dynamic`，静帧显式填 `static`。旧项目在登记方案后启用。详见[动态开场](../modules/opening-video/GUIDE.md)。
 
-- `opening/brief.json` 由 Agent 按文稿语义编写。末句 `end_cue` 是从 1 开始的短字幕序号。分组 `end` 是原配音时间轴上的累计秒数。
+- `opening/brief.json` 由 Agent 按文稿语义编写。`end_cue` 是从 1 开始的短字幕序号，新包按 `end_anchor` 的末字定位，旧包可手填。三组开场推荐 24–28 秒，22–30 秒均可验收。分组 `end` 是原配音时间轴上的累计秒数。
 - `opening_plan` 登记 `opening/plan.json`，含语义理由、末句和下一句、字幕结束秒数、首张恢复静帧的 ID、分组与素材目录。文稿、音频元数据、短字幕、分镜与参考图均参与校验。
 - `opening_video` 登记 `opening/video.json`，含同一结束时间、版本化无声视频和可选的独立环境声路径。重新规划会使旧成片登记失效，旧素材仍保留。草稿将方案、成片及引用素材纳入输入哈希。
 

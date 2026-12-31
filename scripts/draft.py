@@ -30,7 +30,8 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  p=Path(p).resolve()
  config_root=Path(__file__).resolve().parents[1]/"configs"
  defaults=read(config_root/"defaults.json")
- layout=defaults["default_layout"] if layout is None else layout
+ if layout is None:
+  layout=defaults.get("default_layout","horizontal")
  if layout not in ("horizontal","vertical"):
   raise ValueError("Draft layout must be horizontal or vertical")
  vertical=defaults["vertical"] if layout=="vertical" else None
@@ -60,8 +61,9 @@ def export(p,width=None,height=None,fps=None,chapter_timeline=None,*,layout=None
  elif vertical or has_pack:
   from publishing import CHAPTER_TIMELINE, read_creative_pack, validate_chapter_timeline
   pack,approval,_=read_creative_pack(p,require_screen_copy=vertical is not None)
-  screen_copy=pack.get("screen_copy")
-  collection=pack["book"]["collection"]
+  if vertical:
+   screen_copy=pack["screen_copy"]
+   collection=pack["book"]["collection"]
   canonical=(p/CHAPTER_TIMELINE).resolve()
   if chapter_timeline is not None and (p/chapter_timeline).resolve()!=canonical:
    raise ValueError("Publishing and draft must use subtitles/chapter_timeline.json")

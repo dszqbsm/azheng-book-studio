@@ -1,4 +1,4 @@
-# 从定稿到复盘 · 制作手册 v2.3
+# 从定稿到复盘 · 制作手册 v2.4
 
 收到“继续”时，先读本期 STORY_PROJECT.json（如有），运行 `PY scripts/studio.py dashboard PROJECT`，再按本次授权范围处理第一项未完成的工作。已完成的旧期保留交付版，试验和重剪使用副本。只要试片、封面或单环节核验时，到指定范围为止。
 
@@ -21,8 +21,8 @@
 ## 1. 入库与声音
 
 1. 先按 [交接规范](../../references/creative-pack-schema-v1.md) 完成 `script` 和 `check-creative`。定稿、标题、章名、置顶评论、封面副字和屏幕文案保持上游原文。结尾 15 秒由上游写入正文。竖版 `screen_copy.top_line1` 作品名带《》，含标点 ≤15 字。
-2. 估时前按用户选择执行 `voice-backend PROJECT --backend mimo`（小米复刻）或 `voice-backend PROJECT --backend doubao`（豆包连读）。未指定沿用本期记录，未登记默认豆包。选择并入送配授权，不增设试听检查点。再用 `voice-plan PROJECT [--input 本地语速样本.json]` 检查竖版屏幕文案，横版加 `--layout horizontal`。读音清单取自 `narration_notes.pronunciation_hints`，另核对人名、地名、多音字、古字和数字。字幕落盘后再跑一次，根据 listen 区间抽听。纠音在送配副本中按已确认方式处理。付费补录需在授权内。
-3. 样本文件是数组，每项含 voice_id、speed、hanzi、seconds。只选同音色同语速的实测值，按每分钟汉字数的中位数估计，无匹配值按 365 汉字/分钟。默认 25 分钟。整稿付费前以 22–28 分钟为限，超出时请上游调整，用户确认特例后方可加 `--allow-duration-override`。本期 `voice_history.json` 自动复用，外部样本请在估时和送配时均传 `--voice-history`。已核对的完整送配元数据可在 STORY_PROJECT.json 的 voice_metadata 指向，生成 actual_sample 后确认无补录、截短或加速再加入本地样本。封面档位始终用 `runtime-label` 实测。
+2. 估时前按用户选择执行 `voice-backend PROJECT --backend mimo`（小米复刻）或 `voice-backend PROJECT --backend doubao`（豆包连读）。未指定沿用本期记录，未登记默认豆包。选择并入送配授权，不增设试听检查点。再用 `voice-plan PROJECT [--input 本地语速样本.json]` 按原生横屏估时。竖屏用 `--layout vertical` 检查屏幕文案。读音清单取自 `narration_notes.pronunciation_hints`，另核对人名、地名、多音字、古字和数字。字幕落盘后再跑一次，根据 listen 区间抽听。纠音在送配副本中按已确认方式处理。付费补录需在授权内。
+3. 样本文件是数组，每项含 voice_id、speed、hanzi、seconds。只选同音色同语速的实测值，按每分钟汉字数的中位数估计，无匹配值按 315 汉字/分钟。豆包常速 1.0，目标 21–24 分钟，默认 22，推荐 6,500–7,400 纯汉字。旧目标 25–28 分钟兼容并提示。整稿付费前以 20–25 分钟为限，超出时请上游调整，用户确认特例后方可加 `--allow-duration-override`。本期 `voice_history.json` 自动复用，外部样本请在估时和送配时均传 `--voice-history`。已核对的完整送配元数据可在 STORY_PROJECT.json 的 voice_metadata 指向，生成 actual_sample 后确认无补录、截短或加速再加入本地样本。封面档位始终用 `runtime-label` 实测。
 4. 核对本期平台、发送范围和费用后执行[配音](../voice/GUIDE.md)。小米每段都会上传参考人声，使用前核对复刻授权。豆包原声 MP3 先解码，小米返回的合并 WAV 可直接混音。核对错读和分段接缝，必要时补录。切换平台只影响后续请求，保留旧版，换用新混音后重新转录和对齐。
 
 ### 固定配乐与局部音效
@@ -96,10 +96,10 @@ Agent 读全稿，为本书选一个核心情绪、一组主色、一种主光�
 
 ## 5. 开场、正文动态镜头与封面
 
-- 前三秒让观众看见故事中的异常动作。Gemini 用 `opening_video.end_anchor` 指定结束句，按末字所在字幕落切点，建议 12–20 秒，最多 24 秒。纯静帧模式跳过开场流程。动态模式按[开场指南](../opening-video/GUIDE.md) 执行 opening-plan。回传后运行 `opening-review PROJECT --input PROJECT/opening/回传.json --output 验片.json`。按组顺序填写 clips 数组，每项如 `{"group":1,"file":"raw/01.mp4","in":0.4,"out":8.8,"notes":"落杯后切反应"}`，路径相对回传表，in 和 out 可省略。
+- 前三秒让观众看见故事中的异常动作。Gemini 用 `opening_video.end_anchor` 指定结束句，按末字所在字幕落切点，建议末字在正文第 120–155 个汉字，归一化上限 180 字。默认三组 16:9 动态，推荐 24–28 秒，22–30 秒可验收。纯静帧模式跳过开场流程。动态模式按[开场指南](../opening-video/GUIDE.md) 执行 opening-plan。回传后运行 `opening-review PROJECT --input PROJECT/opening/回传.json --output 验片.json`。按组顺序填写 clips 数组，每项如 `{"group":1,"file":"raw/01.mp4","in":0.4,"out":8.8,"notes":"落杯后切反应"}`，路径相对回传表，in 和 out 可省略。
 - 核对素材摘要、分辨率、音轨、可用区间和目标时长。报告中的倍速只作剪辑参考。逐组看完，检查手、表演方向、服装、切点、重复动作和原声。核对原混音直到接回静帧后的第一句，再用 opening-video 登记纯画面和可选独立环境声。
 - 仅在本期需要且有可用素材时，对高潮或尾镜加动态画面。在 direction.json 添加 `"inserts":{"s0123":"opening/inserts/s0123.mp4"}`。查看 direction 报告的 insert_seconds，按剩余帧长剪成 16:9 无声 MP4。主轨原位替换，保留原图绑定，不叠加静帧运镜或第二份配音。额外生成费用另按授权处理。
-- 双比例封面按 [封面指南](../cover-design/GUIDE.md) 独立出图。核对满幅张力、文字遮挡、156 像素缩略图、角标和分钟档。保存本期提示词、版本、采用文件摘要和复核结论。
+- 双比例封面按 [封面指南](../cover-design/GUIDE.md) 独立出图。核对暖金色双行副字及 8%–10% 底部留白、满幅张力、文字遮挡、156 像素缩略图、角标和分钟档。保存本期提示词、版本、采用文件摘要和复核结论。
 
 ## 6. 总装、发布与复盘
 
@@ -107,16 +107,16 @@ Agent 读全稿，为本书选一个核心情绪、一组主色、一种主光�
 
 | 操作 | 交付前检查 |
 | --- | --- |
-| `draft PROJECT` | 默认 9:16。帧边界一致，动态开场后接回正确镜头。上游指定 static 自动跳过动态开场，临时纯静帧用 --static-opening。 |
+| `draft PROJECT` | 默认原生 16:9 横屏 1920×1080。竖屏回退加 `--layout vertical`，须有完整 screen_copy。帧边界一致，动态开场后接回正确镜头。上游指定 static 自动跳过动态开场，临时纯静帧用 --static-opening。 |
 | `draft-audit PROJECT [--input 草稿目录]` | 单独验稿或排错时核对素材、轨道连续性、开场回接、章条、字幕与唯一旁白。核对 `pan_focus_checked` 与 `direction` 中横移和偏移镜头的总数。 |
 | `install-draft PROJECT --output 剪映草稿库下的新目录` | 一次执行源稿核验、复制、生成独立 ID、修正路径和安装复核。核对返回的 pan_focus_checked，正常交付无需另跑 draft-audit。不覆盖旧草稿、不改库索引。文件核验与剪映内可见性和实际播放分开报告。 |
 | `video-qc PROJECT --input 实际导出.mp4 --output 成片核验.json` | 有实际整片导出文件时执行。全片解码，检查长度、音画起点、音轨、真峰值、黑帧、长静止和静音。对照记录抽看片头、章节切换、尾镜和可疑区间。叙事停顿须人工判断。没有成片时标注未验。 |
-| `publish-kit PROJECT --input PROJECT/publishing/package_v02.json --output 新目录` | 按[发布指南](../publishing/GUIDE.md)完成封面目视检查，命令一次校验文案、章节、封面及压缩包。抖音仅复制「抖音发布文案（极简）」的标题与 5 个标签。输出离线 HTML、TXT、两张原封面和同名 ZIP，其他合集另含 Markdown。校验压缩包，保留发布包来源、封面与 ZIP 摘要，不上传。 |
-| `performance PROJECT [--input 一条观测.json]` | 只记录用户提供的本地观测。按平台和统计窗口分组，保留版本与时间。缺失数据留空，不补零。 |
+| `publish-kit PROJECT --input PROJECT/publishing/package_v02.json --output 新目录` | 按[发布指南](../publishing/GUIDE.md)完成封面目视检查，命令一次校验文案、章节、封面及压缩包。抖音仅复制「抖音发布文案（极简）」的单行标题与 5 个标签，首枚为 #读书。输出离线 HTML、TXT、两张原封面和同名 ZIP，其他合集另含 Markdown。校验压缩包，保留发布包来源、封面与 ZIP 摘要，不上传。 |
+| `performance PROJECT [--input 一条观测.json]` | 只记录用户提供的本地观测。按平台和统计窗口（如 24h、72h、96h）分组，保留版本与时间。缺失数据留空，不补零。 |
 
 复盘表每条记录含 platform（与交接包 titles 的平台键一致）、release、window、observed_at（ISO 日期时间）、cover、opening、topic。至少填写一项实测指标。cover_ctr、retention_3s、retention_30s、completion、save_rate 用 0 至 100 百分数，watch_seconds 用秒，views 为播放量，follower_delta 可为负。可另记评论主题。对照同一平台同一窗口的封面点击、前三秒与三十秒留存、平均观看、完播和收藏，提出下一期一个可检验的变化。单期数据只作线索。
 
-对比 v2.3 与历史作品时，用逐小时新增量对齐发布后相同观察窗口，保留实际截止整点。对照动态切点前后的原始留存采样点和同类差值，注明采样秒数。曲线缺少逐秒值时不插值补数。用真实字幕确认切点，分别核查开场动作、回接静帧与发布时间，避免仅凭单期数据判断因果。
+对比 v2.4 与历史作品时，用逐小时新增量对齐发布后相同观察窗口，保留实际截止整点。采集包按抖音和抖音精选拆分，分别计算同一窗口内涨粉量 × 1000 ÷ 播放量，缺值或零播放时留空。对照动态切点前后的原始留存采样点和同类差值，注明采样秒数。曲线缺少逐秒值时不插值补数。用真实字幕确认切点，分别核查开场动作、回接静帧与发布时间，避免仅凭单期数据判断因果。
 
 ## 7. 续跑与版本判断
 

@@ -2,7 +2,7 @@
   "width": 1920,
   "height": 1080,
   "fps": 30,
-  "default_layout": "vertical",
+  "default_layout": "horizontal",
   "vertical": {
     "width": 1080,
     "height": 1920,
@@ -28,8 +28,10 @@
   },
   "chapter_pause_seconds": 0.5,
   "subtitles": true,
-  "hanzi_per_minute": 365,
-  "duration_guardrails": {"min_minutes": 22, "max_minutes": 28, "default_minutes": 25},
+  "hanzi_per_minute": 315,
+  "recommended_hanzi": [6500, 7400],
+  "target_minutes": {"min": 21, "max": 24, "legacy_max": 28},
+  "duration_guardrails": {"min_minutes": 20, "max_minutes": 25, "default_minutes": 22},
   "shot_ranges": {
     "conflict": [
       5,

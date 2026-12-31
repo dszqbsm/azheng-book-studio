@@ -10,7 +10,7 @@ import shutil
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from core import read, digest, save, delivery_staging
-from publishing import package_markdown, validate_package
+from publishing import douyin_copy, package_markdown, validate_package
 
 
 def offline_page(title, items, covers):
@@ -52,7 +52,7 @@ def kit(project, manifest, target):
     title = read(project/"creative_pack.json")["book"]["title"]
     chapters = "\n".join(c["timestamp"]+" "+c["title"] for c in timeline["chapters"])
     tags = " ".join(data["tags"])
-    items = [("抖音发布文案（极简）", data["titles"]["douyin"] + "\n" + tags)]
+    items = [("抖音发布文案（极简）", douyin_copy(data))]
     items.extend((t["platform"], t["title"]) for t in titles)
     items += [("简介",data["description"]), ("标签",tags),
               ("简介和标签",data["description"] + "\n\n" + tags), ("章节时间",chapters),

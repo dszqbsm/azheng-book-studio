@@ -20,6 +20,21 @@ def digest(p):
 def read(p): return json.loads(Path(p).read_text(encoding="utf-8-sig"))
 def defaults():
  return read(Path(__file__).resolve().parents[1]/"configs/defaults.json")
+def validate_target_minutes(minutes):
+ """Return a compatibility notice for an older handoff, otherwise None."""
+ limits=defaults()["target_minutes"]
+ low,high,legacy=limits["min"],limits["max"],limits["legacy_max"]
+ if type(minutes) is not int or not low<=minutes<=legacy:
+  raise ValueError(f"book.target_minutes 必须为 {low}–{high} 分钟的整数，旧工程可兼容至 {legacy} 分钟")
+ if minutes>high:
+  return f"book.target_minutes={minutes} 仅兼容旧工程，新项目目标为 {low}–{high} 分钟。整稿送配仍按实际字速估时。"
+ return None
+
+def hanzi_budget(count,config):
+ low,high=config["recommended_hanzi"]
+ return dict(recommended_hanzi=[low,high],
+             hanzi_status="below" if count<low else "above" if count>high else "ok")
+
 def is_literary(p):
  pack=Path(p)/"creative_pack.json"
  return pack.is_file() and read(pack).get("book",{}).get("collection")=="文学人间"
@@ -47,7 +62,8 @@ def init(p,title,minutes=None):
  if minutes is None: minutes=defaults()["duration_guardrails"]["default_minutes"]
  p=Path(p).resolve()
  if p.exists(): raise ValueError("Project already exists")
- if not 20<=minutes<=30: raise ValueError("Target duration must be 20–30 minutes")
+ notice=validate_target_minutes(minutes)
+ if notice: raise ValueError(notice)
  for d in ["chapters","audio","subtitles","images","cover","draft","research","benchmarks"]: (p/d).mkdir(parents=True,exist_ok=True)
  save(p/"book.json",dict(title=title,author="",publisher="",edition="",isbn="",product_url="",recommendation="",topic="",minutes=minutes,mode="A",image_aspect_ratio=DEFAULT_IMAGE_ASPECT_RATIO,dynamic_opening=True))
  save(p/"project_state.json",dict(schema=1,artifacts={}))
@@ -70,15 +86,22 @@ def status(p, *, skip=()):
   if changed: a["changed"]=changed
  return s
 def ingest(p,source):
+ from doubao_seed3 import narration_sections
  p=Path(p);text=Path(source).read_text(encoding="utf-8-sig");parts=re.split(r"(?m)^## +",text)
  chapters=[x.strip() for x in parts if x.strip()]
  if not chapters: raise ValueError("Empty script")
+ # Before the handoff, use the standard reading without headings. The paid
+ # preflight recalculates the count from the approved narration sections.
+ count=len(re.findall(r"[\u4e00-\u9fff]","".join(narration_sections(text))))
+ config=defaults()
  for i,c in enumerate(chapters,1): save(p/"chapters"/f"{i:03}.json",dict(id=f"{i:03}",text=c))
  target=p/"script.md"
  if target.exists() and target.read_text(encoding="utf-8"): save(p/"chapters"/"previous-script.json",dict(text=target.read_text(encoding="utf-8")))
  target.write_text(text,encoding="utf-8");record(p,"script",target,{})
  sentences=[s.strip() for s in re.split(r"[。！？]",text) if len(s.strip())>10]
- return dict(chapters=len(chapters),hanzi=len(re.findall(r"[\u4e00-\u9fff]",text)),target=read(p/"book.json")["minutes"]*defaults()["hanzi_per_minute"],repeated=list({s for s in sentences if sentences.count(s)>1}))
+ return dict(chapters=len(chapters),hanzi=count,**hanzi_budget(count,config),
+             target=read(p/"book.json")["minutes"]*config["hanzi_per_minute"],
+             repeated=list({s for s in sentences if sentences.count(s)>1}))
 def tool(name):
  v=shutil.which(name)
  if not v: raise ValueError(f"Missing dependency: {name}; configure PATH or use configured media Python")

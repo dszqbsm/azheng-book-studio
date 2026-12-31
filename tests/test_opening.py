@@ -106,22 +106,52 @@ class OpeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "draft --static-opening"):
             register(self.p, self.source)
 
-    def test_hard_limit_on_legacy_and_anchored_cuts(self):
+    @patch("opening.tool", side_effect=lambda name: name)
+    @patch("opening.subprocess.run")
+    def test_three_group_opening_from_cue_to_registered_master(self, run, _tool):
         file = self.p / "subtitles/captions.json"
         doc = read(file)
-        self.spec["clips"].insert(1, dict(self.spec["clips"][0], end=18))
+        self.spec["clips"][0]["end"] = 10
+        self.spec["clips"].append(dict(frames=["images/s3.png"], beats=["门外脚步渐远"] * 10))
+        # Include the measured 苏秦 and 孙膑 cuts, plus both ends of the v2.4 range.
+        cuts = [(18, 22), (18.60, 24.83), (19, 28), (19.56, 28.94), (20, 30), (20, 30.001)]
         for upstream in (False, True):
             if upstream:
-                save(self.p / "creative_pack.json", dict(opening_video=dict(
-                    mode="dynamic", end_anchor="孩子跑了出去", scene_intent="孩子跑出门")))
-            for end in (24.0, 24.001):
-                doc["cues"][1]["end"] = doc["cues"][2]["start"] = end
-                save(file, doc)
-                if end == 24:
-                    self.assertEqual(self.prepare()["end"], end)
-                else:
-                    with self.assertRaisesRegex(ValueError, "24"):
-                        self.prepare()
+                opening = dict(end_anchor="孩子跑了出去", scene_intent="孩子跑出门")
+                save(self.p / "creative_pack.json", dict(opening_video=opening))
+                self.spec.pop("end_cue")
+            for second, end in cuts:
+                with self.subTest(upstream=upstream, end=end):
+                    self.spec["clips"][1]["end"] = second
+                    doc["cues"][1]["end"] = doc["cues"][2]["start"] = end
+                    save(file, doc)
+                    if end > 30:
+                        with self.assertRaisesRegex(ValueError, "不得超过 30"):
+                            self.prepare()
+                        continue
+                    result = self.prepare()
+                    self.assertEqual((result["end_cue"], result["end"], result["resume_shot"]), (2, end, "s3"))
+                    plan = read(self.p / PLAN)
+                    self.assertEqual([(c["start"], c["end"]) for c in plan["clips"]],
+                                     [(0, 10), (10, second), (second, end)])
+                    if upstream:
+                        self.assertEqual(plan["opening_video"], dict(opening, mode="dynamic"))
+                        self.assertEqual(read(self.p / "creative_pack.json")["opening_video"], opening)
+                    with ZipFile(result["zip"]) as archive:
+                        prompts = [n for n in archive.namelist() if n.endswith("/提示词.txt")]
+                        self.assertEqual(len(prompts), 3)
+                        self.assertTrue(all("16:9" in archive.read(n).decode("utf-8") for n in prompts))
+                    # ffprobe reports the nearest 30 fps frame, not the exact subtitle time.
+                    stream = dict(codec_type="video", width=1920, height=1080,
+                                  duration=f"{round(end * 30) / 30:.6f}")
+                    run.return_value.stdout = json.dumps(dict(streams=[stream]))
+                    self.assertEqual(register(self.p, self.source)["end"], end)
+                    self.assertEqual(next_step(self.p), "draft")
+
+    def test_too_many_groups_still_rejected(self):
+        self.spec["clips"] *= 2
+        with self.assertRaisesRegex(ValueError, "最多使用 3 组"):
+            self.prepare()
 
     def test_bad_cuts_beats_images_and_versions(self):
         for i in (0, 3, 1.5):

@@ -99,9 +99,10 @@ def generate_voice(project, source, paid_authorized, repair=False, *,
         plan = voice_plan(project, history, vertical=False, review_audio=False, backend=name)
         if not repair and plan["duration_status"] != "ok" and not allow_duration_override:
             low, high = plan["guardrail_minutes"]
+            min_chars, max_chars = plan["recommended_hanzi"]
             raise ValueError(
                 f"送配正文共 {plan['hanzi']} 个纯汉字，预估 {plan['estimated_minutes']} 分钟，"
-                f"超出 {low}–{high} 分钟范围。建议退回上游调整到 8,000–10,200 字并重新估时。"
+                f"超出 {low}–{high} 分钟范围。建议退回上游调整到 {min_chars:,}–{max_chars:,} 字并重新估时。"
                 "特殊期次经用户确认后可加 --allow-duration-override。"
             )
     ffmpeg = tool("ffmpeg")
@@ -175,7 +176,7 @@ def concise_result(command, result):
 
 
 def main():
- ap=argparse.ArgumentParser(description="阿正讲书工坊 v2.3 · 命令示例见 modules/production/GUIDE.md")
+ ap=argparse.ArgumentParser(description="阿正讲书工坊 v2.4 · 命令示例见 modules/production/GUIDE.md")
  ap.add_argument("command",choices=["init","status","script","check-creative","chapter-timeline","audio","merge-audio","mix-voice","storyboard","queue","images","image-backend","opening-plan","opening-video","draft","doctor","voice","asr","runtime-label",*COMMANDS]);ap.add_argument("project",type=Path);ap.add_argument("--input",type=Path);ap.add_argument("--title",default="新书");ap.add_argument("--minutes",type=int,default=defaults()["duration_guardrails"]["default_minutes"]);ap.add_argument("--style",default="historical-realism");ap.add_argument("--paid-authorized",action="store_true");ap.add_argument("--seconds",type=float)
  ap.add_argument("--ambience",type=Path,help="Optional isolated effects WAV for opening-video")
  ap.add_argument("--static-opening",action="store_true",help="Explicitly export a still-only draft this time")
@@ -184,7 +185,8 @@ def main():
  ap.add_argument("--repair", action="store_true", help="Synthesize a contiguous excerpt of the approved narration for a local repair")
  ap.add_argument("--full", action="store_true", help="Print full working data instead of the summary")
  ap.add_argument("--layout", choices=("horizontal","vertical"),
-                 help="Override the configured draft layout (vertical by default)")
+                 help="原生 16:9 横屏（默认 horizontal，1920×1080），旧版竖屏用 vertical")
+ ap.add_argument("--allow-sleep-tag",action="store_true",help="仅本次命令允许一个助眠标签做单变量测试")
  ap.add_argument("--backend", choices=IMAGE_BACKENDS+VOICE_BACKENDS, help="Image provider or voice provider (doubao/mimo)")
  ap.add_argument("--score",type=Path,help="可选环境音效表，仅接受 effect，底乐全程固定")
  ap.add_argument("--music", type=Path, help="《养心安神曲（古琴）》本地立体声原文件")
@@ -213,6 +215,14 @@ def main():
   ap.error("--repair is only valid with voice")
  if args.layout is not None and c not in ("draft","voice-plan"):
   ap.error("--layout is only valid with draft or voice-plan")
+ if c in ("draft","voice-plan") and args.layout is None:
+  args.layout=defaults().get("default_layout","horizontal")
+ from publishing import sleep_tag_experiment
+ with sleep_tag_experiment(args.allow_sleep_tag):
+  execute(c,p,args,ap)
+
+
+def execute(c,p,args,ap):
  if c in COMMANDS: result=production_run(c,p,args)
  elif c=="init": result=init(p,args.title,args.minutes)
  elif c=="status": result=status(p)

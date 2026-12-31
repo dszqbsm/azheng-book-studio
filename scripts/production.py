@@ -168,7 +168,8 @@ def run(c,p,args):
         result=select_voice(p, args.backend)
     elif c=="voice-plan":
         from reading_review import voice_plan
-        result=voice_plan(p,src or getattr(args,"voice_history",None),vertical=args.layout!="horizontal",
+        result=voice_plan(p,src or getattr(args,"voice_history",None),
+                          vertical=None if args.layout is None else args.layout=="vertical",
                           backend=getattr(args,"backend",None))
     elif c=="caption-align":
         from reading_review import align_script

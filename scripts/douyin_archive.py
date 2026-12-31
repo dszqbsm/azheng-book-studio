@@ -154,8 +154,20 @@ def work_archive(archive, project, record, samples, warnings):
             warnings.append("留存末点与字幕时长相差超过 2 秒，暂停字幕和画面关联")
             cues, segments = [], []
     if info["线上文案"] and info["本地标题"]:
-        parts = [info["本地标题"], creative.get("description", ""), *creative.get("tags", [])]
-        info["发布文案核对"] = "一致" if compact("".join(parts)) == compact(info["线上文案"]) else "有差异"
+        from publishing import publication_tags
+        title, tags = info["本地标题"], creative.get("tags", [])
+        release_tags = publication_tags(tags)
+        info["交接标签"] = tags
+        info["发布包标签"] = release_tags
+        candidates = {
+            "极简": [title, *release_tags],
+            "原标签极简": [title, *tags],
+            "历史含简介": [title, creative.get("description", ""), *tags],
+        }
+        online = compact(info["线上文案"])
+        match = next((name for name, parts in candidates.items() if compact("".join(parts)) == online), None)
+        info["匹配口径"] = match
+        info["发布文案核对"] = "一致" if match else "有差异"
     if info["本地章节"]:
         starts = {int(c["start"]) for c in info["本地章节"]}
         info["后台另有章起点"] = [r["时间"] for r in record.get("章节点击率", []) if seconds(r["时间"]) not in starts]

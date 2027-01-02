@@ -52,6 +52,19 @@ class ImageHandoffTests(unittest.TestCase):
         self.assertEqual(read(self.p/"images/review.json")["reviews"], {})
         self.assertEqual(dashboard(self.p)["next_step"], "queue")
 
+    def test_resume_and_storyboard_surface_scope_without_adding_a_checkpoint(self):
+        from studio import concise_result
+        state = dashboard(self.p)
+        resumed = concise_result("dashboard", state)
+        board = read(self.p/"storyboard.json")
+        summary = concise_result("storyboard", board)
+        self.assertEqual(resumed["next_step"], "queue")
+        self.assertNotIn("checkpoint", resumed)
+        self.assertIn("分镜试听台本", resumed["delivery_rule"])
+        self.assertEqual(summary["delivery_rule"], resumed["delivery_rule"])
+        self.assertNotIn("delivery_rule", state)
+        self.assertNotIn("delivery_rule", board)
+
     def test_compare_across_batches_then_confirm_once_without_synthetic_checks(self):
         bind(self.p, {"s0": self.files["s0"]})
         bind(self.p, {s:n for s,n in self.files.items() if s != "s0"})

@@ -147,6 +147,9 @@ def generate_voice(project, source, paid_authorized, repair=False, *,
     return str(out)
 
 
+DELIVERY_RULE = "仅推进已授权工序。未明确要求，不制作分镜试听台本、样片或额外导出。"
+
+
 def concise_result(command, result):
     """Keep full working data on disk and surface actionable results in the CLI."""
     if command in ("image-bind", "queue"):
@@ -154,11 +157,15 @@ def concise_result(command, result):
                 "next_shots": [job["id"] for job in result[:8]]}
     if not isinstance(result, dict) or "report" in result:
         return result
+    if command == "dashboard":
+        return {**result, "delivery_rule": DELIVERY_RULE}
     if command in ("storyboard", "images"):
         summary = {"shots": len(result["shots"]), "storyboard": "storyboard.json",
                    "duration": result["duration"]}
         if command == "images":
             summary.update(folder="images", next_step=result["next_step"])
+        else:
+            summary["delivery_rule"] = DELIVERY_RULE
         return summary
     if command == "image-audit":
         return {k: v for k, v in result.items() if k not in ("shots", "checks", "next_shots", "issues")} | {
@@ -283,7 +290,7 @@ def execute(c,p,args,ap):
   chunks=raw.get("chunks",[raw]) if isinstance(raw,dict) else raw
   result={"raw":name+".json","audio_sha256":a["sha256"],"script_sha256":digest(p/"script.md"),"chunks":chunks}
   save(p/"subtitles"/(name+"_evidence.json"),result)
- if not args.full and (c in ("storyboard","images","image-audit","image-bind","queue") or
+ if not args.full and (c in ("dashboard","storyboard","images","image-audit","image-bind","queue") or
                        (c in ("asr","direction","caption-audit") and is_literary(p))):
   result=concise_result(c,result)
  print(json.dumps(result,ensure_ascii=False,indent=2))
